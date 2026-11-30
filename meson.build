@@ -20,6 +20,10 @@ install_data(
     'assets/Wallpaper.jpg',
     install_dir: ASSETS_INSTALL_DIR)
 
+# The file chooser portal backend (org.freedesktop.impl.portal.FileChooser, see FileChooserPortal).
+# xdg-desktop-portal only reads .portal files from its own data dir (not from e.g. /usr/local)
+install_data('data/cz-desk.portal', install_dir : get_option('portal_data_dir') / 'portals')
+
 cz_core_dep         = dependency('cz-core', fallback:['cz-core', 'cz_core_dep'])
 cz_skia_dep         = dependency('cz-skia', fallback:['cz-skia', 'cz_skia_dep'], include_type: 'system')
 cz_ream_dep         = dependency('cz-ream', fallback:['cz-ream', 'cz_ream_dep'])

@@ -39,7 +39,7 @@ static bool CtrlHeld() noexcept { return KeyHeld(KEY_LEFTCTRL, KEY_RIGHTCTRL); }
 static bool ShiftHeld() noexcept { return KeyHeld(KEY_LEFTSHIFT, KEY_RIGHTSHIFT); }
 static bool AltHeld() noexcept { return KeyHeld(KEY_LEFTALT, KEY_RIGHTALT); }
 
-FolderWindow::FolderWindow(const fs::path &dir) noexcept
+FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mode)
 {
     setColor(CZAdaptiveColor(0)); // Transparent: the sidebar shows the background blur
     layout().setFlexDirection(YGFlexDirectionRow);
@@ -57,11 +57,15 @@ FolderWindow::FolderWindow(const fs::path &dir) noexcept
     m_bandScrollTimer.setCallback([this](CZTimer*){ bandAutoScroll(); });
     content.selectionBox.setWindowColors();
 
-    // Files dragged over the window (from it, other windows, the desktop or other apps)
-    onDNDEnter.subscribe(this, [this](MDNDOffer &offer, const SkPoint &pos){ dragOver(offer, pos); });
-    onDNDMotion.subscribe(this, [this](MDNDOffer &offer, const SkPoint &pos){ dragOver(offer, pos); });
-    onDNDDrop.subscribe(this, [this](MDNDOffer &offer, const SkPoint &pos){ dropped(offer, pos); });
-    onDNDLeave.subscribe(this, [this](MDNDOffer &){ clearDropFeedback(); });
+    // Files dragged over the window (from it, other windows, the desktop or other apps). Not
+    // into a file chooser
+    if (!picker())
+    {
+        onDNDEnter.subscribe(this, [this](MDNDOffer &offer, const SkPoint &pos){ dragOver(offer, pos); });
+        onDNDMotion.subscribe(this, [this](MDNDOffer &offer, const SkPoint &pos){ dragOver(offer, pos); });
+        onDNDDrop.subscribe(this, [this](MDNDOffer &offer, const SkPoint &pos){ dropped(offer, pos); });
+        onDNDLeave.subscribe(this, [this](MDNDOffer &){ clearDropFeedback(); });
+    }
 
     // A slow second click on a name (see pointerButtonEvent())
     m_renameTimer.setCallback([this](CZTimer*){
@@ -127,6 +131,7 @@ FolderWindow::FolderWindow(const fs::path &dir) noexcept
     };
 
     content.viewSwitch.onSelected.subscribe(this, [this](size_t index){ setListView(index == 1); });
+    content.emptyTrash.onClick.subscribe(this, [this](const auto &){ askEmptyTrash(); });
 
     auto *desk { GetDesk() };
 
@@ -181,7 +186,10 @@ FolderWindow::FolderWindow(const fs::path &dir) noexcept
 
     navigate(dir);
     updateNavigation();
-    m_menus = std::make_unique<WindowMenuBar>(*this);
+
+    // A file chooser has no menus of its own
+    if (!picker())
+        m_menus = std::make_unique<WindowMenuBar>(*this);
 }
 
 FolderWindow::~FolderWindow() noexcept
@@ -225,8 +233,15 @@ FolderWindow::Content::Content(AKNode *parent) noexcept : AKSolidColor(AKTheme::
     title.setTruncates(true); // "Very long folder na…" when the toolbar is narrow
     title.setInputRegion(&empty);
 
-    // Grid or List, at the right (like Finder's)
-    viewSwitch.layout().setMarginAuto(YGEdgeLeft);
+    // At the right (like Finder's): Empty (the trash only), then Grid or List
+    toolbarSpacer.setInputRegion(&empty);
+    toolbarSpacer.layout().setFlex(1.f);
+    emptyTrash.setBackgroundColor(AKTheme::SystemRed); // Destructive
+    emptyTrash.setContentColor(AKTheme::White);
+    emptyTrash.setAutoContentColor(false);
+    emptyTrash.layout().setFlexShrink(0.f);
+    emptyTrash.layout().setMargin(YGEdgeRight, 8.f);
+    emptyTrash.setVisible(false);
 
     // Cells of the same size, as many per row as fit
     grid.layout().setFlex(1.f);
@@ -358,6 +373,8 @@ void FolderWindow::navigate(const fs::path &requested, const std::string &select
     const std::string name { GetDesk()->displayName(dir) };
     setTitle(name);
     content.title.setText(name);
+    content.emptyTrash.setVisible(!picker() && showsTrash());
+    content.emptyTrash.setEnabled(false); // Until it's read (see showEntries())
     sidebar.setCurrentFolder(dir);
 
     // A new folder: the previous one's files stay in view until it's read (see m_stale), unselected
@@ -462,9 +479,23 @@ void FolderWindow::rescan() noexcept
     });
 }
 
+void FolderWindow::refilter() noexcept
+{
+    if (picker() && !m_stale && !m_scanId)
+        showEntries(std::vector<DeskEntry>(m_read));
+}
+
 void FolderWindow::showEntries(std::vector<DeskEntry> &&entries) noexcept
 {
     menusChanged();
+    content.emptyTrash.setEnabled(!entries.empty());
+
+    // A file chooser shows some of them (see showsEntry())
+    if (picker())
+    {
+        m_read = entries;
+        std::erase_if(entries, [this](const DeskEntry &e){ return !showsEntry(e); });
+    }
 
     Log(CZDebug, CZLN, "{}: {} files read in {} ms", m_dir.string(), entries.size(), CZTime::Ms() - m_scanStartMs);
 
@@ -555,6 +586,12 @@ void FolderWindow::selectRange(size_t index) noexcept
     if (index >= m_entries.size())
         return;
 
+    if (!allowsMultipleSelection())
+    {
+        selectOnly(index);
+        return;
+    }
+
     // The anchor stays: another Shift+click changes the range from it
     const size_t anchor { indexOf(m_anchorKey).value_or(index) };
     const size_t first { std::min(anchor, index) }, last { std::max(anchor, index) };
@@ -577,7 +614,7 @@ void FolderWindow::selectAll() noexcept
 {
     menusChanged();
 
-    if (m_stale)
+    if (m_stale || !allowsMultipleSelection())
         return;
 
     for (const auto &entry : m_entries)
@@ -784,6 +821,25 @@ void FolderWindow::paste() noexcept
 {
     if (!m_stale)
         GetDesk()->pasteInto(m_dir);
+}
+
+bool FolderWindow::showsTrash() const noexcept
+{
+    return m_dir == Normalized(Desk::TrashDir());
+}
+
+void FolderWindow::askEmptyTrash() noexcept
+{
+    m_dialog = std::make_unique<MDialog>("Are you sure you want to permanently erase the items in the Trash?",
+                                         "You can't undo this action.");
+    m_dialog->setIcon("delete", AKTheme::SystemGray);
+    m_dialog->addButton("Cancel", MDialog::Role::Cancel);
+    m_dialog->addButton("Empty Trash", MDialog::Role::Default, [this]{
+        GetDesk()->emptyTrash();
+        m_rescanTimer.start(DESK_RESCAN_DELAY_MS);
+        return true;
+    });
+    m_dialog->open(*this);
 }
 
 void FolderWindow::trashSelection() noexcept
@@ -1456,7 +1512,9 @@ void FolderWindow::dropped(MDNDOffer &offer, const SkPoint &pos) noexcept
 void FolderWindow::pointerMoveEvent(const CZPointerMoveEvent &e)
 {
     MToplevel::pointerMoveEvent(e);
-    sidebar.favoriteMoved();
+
+    if (!picker())
+        sidebar.favoriteMoved();
 
     if (m_bandActive)
     {
@@ -1576,7 +1634,8 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
     MToplevel::pointerButtonEvent(e);
 
     // A favorite pressed (or released): maybe dragged to reorder it (see FolderSidebar::favoriteMoved())
-    sidebar.favoritePressed(e);
+    if (!picker())
+        sidebar.favoritePressed(e);
 
     const SkPoint pos { AKApp::Get()->pointer().pos() };
 
@@ -1630,7 +1689,7 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
     endRename();
 
     // A favorite of the sidebar right clicked: its menu (like Finder's)
-    if (e.button == BTN_RIGHT)
+    if (e.button == BTN_RIGHT && !picker())
         if (const auto favorite { sidebar.favoriteAt(pos) })
         {
             openFavoriteMenu(*favorite, e);
@@ -1663,7 +1722,9 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
             if (!isSelected(*target))
                 selectOnly(target);
 
-            openItemsMenu(e);
+            // Nothing to do with files in a file chooser but choosing them
+            if (!picker())
+                openItemsMenu(e);
         }
         else
         {
@@ -1678,7 +1739,7 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
 
     // Icons: away from them (and their names), a rubber band may start (see pointerMoveEvent()).
     // Not in the list: its rows are dragged from anywhere.
-    if (!target && !m_listView)
+    if (!target && !m_listView && allowsMultipleSelection())
     {
         m_bandPossible = true;
         m_bandPressPos = pos;
@@ -1698,9 +1759,11 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
     const UInt64 now { CZTime::Ms() };
 
     const std::string &key { m_entries[*target].key };
+    const bool multiple { allowsMultipleSelection() };
+    const bool ctrlHeld { multiple && CtrlHeld() }, shiftHeld { multiple && ShiftHeld() };
 
     // The name of the only file selected: renamed on release (see above)
-    if (!CtrlHeld() && !ShiftHeld() && m_selected.size() == 1 && isSelected(*target))
+    if (!picker() && !ctrlHeld && !shiftHeld && m_selected.size() == 1 && isSelected(*target))
     {
         bool onName { false };
 
@@ -1727,9 +1790,9 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
     m_lastClickKey = key;
 
     // The list: Shift selects a range (from the last row clicked), Ctrl adds or removes a row
-    if (m_listView && ShiftHeld() && !CtrlHeld())
+    if (m_listView && shiftHeld && !ctrlHeld)
         selectRange(*target);
-    else if (CtrlHeld() || ShiftHeld())
+    else if (ctrlHeld || shiftHeld)
     {
         const bool selected { !isSelected(*target) };
         setSelected(*target, selected);
@@ -1744,6 +1807,13 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
         selectOnly(target);
     else
         m_selectOnRelease = true; // Maybe a drag of the whole selection
+
+    // Files aren't dragged out of a file chooser
+    if (picker())
+    {
+        m_selectOnRelease = false;
+        return;
+    }
 
     // Maybe the start of a drag (see pointerMoveEvent())
     m_dragPressKey = key;
@@ -1768,6 +1838,20 @@ void FolderWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
 
     auto *desk { GetDesk() };
     const bool ctrl { CtrlHeld() }, shift { ShiftHeld() }, alt { AltHeld() };
+
+    // A file chooser: nothing that changes files (besides new folders, ⇧⌘N) or opens other windows
+    if (picker() && !(ctrl && shift))
+        switch (e.code)
+        {
+        case KEY_DELETE: case KEY_F2: case KEY_X: case KEY_C: case KEY_V: case KEY_I: case KEY_N: case KEY_W:
+            return;
+        case KEY_BACKSPACE:
+            if (ctrl)
+                return;
+            break;
+        default:
+            break;
+        }
 
     // Go menu shortcuts (like Finder's)
     if (ctrl && shift)
@@ -1988,6 +2072,13 @@ void FolderWindow::openFolderMenu(const CZPointerButtonEvent &event) noexcept
 
     m_menu->open(*this, SkIPoint::Make(Int32(pos.x()), Int32(pos.y())), event, [this](ContextMenu &menu){
         menu.addAction("New Folder", [this]{ newFolder(); });
+
+        if (picker())
+        {
+            menu.addAction("Show Hidden Files", [this]{ setShowsHidden(!m_showsHidden); }).setChecked(m_showsHidden);
+            return;
+        }
+
         menu.addAction("Get Info", [dir = m_dir]{ GetDesk()->showInfo(dir); });
         menu.addAction("Paste", [this]{ paste(); }, GetDesk()->canPaste());
         menu.addDivider();

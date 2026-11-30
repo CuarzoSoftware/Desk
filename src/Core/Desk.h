@@ -26,6 +26,7 @@ class MenuBar;
 class FolderWindow;
 class InfoWindow;
 class FolderScanner;
+class FileChooserPortal;
 /// Where something was opened from on the desktop: an icon's rect, in global coordinates.
 struct IconOrigin
 {
@@ -151,7 +152,7 @@ public:
      * @brief Shows a folder (or disk) in a window (see FolderWindow).
      *
      * If a window already shows it, that window is activated instead (unless @p newWindow).
-     * Folders that can't be read (or aren't folders, e.g. trash:///) are handed to xdg-open.
+     * Folders that can't be read (or aren't folders) are handed to xdg-open.
      *
      * @param select A file of the folder to select (its name), if any.
      * @param token  An activation token from the app asking (see MToplevel::activate()), if any.
@@ -236,7 +237,19 @@ public:
     /// Apps that can open @p entry, the default one first.
     std::vector<std::shared_ptr<const XDGDesktopEntry>> appsFor(const DeskEntry &entry) noexcept;
 
-    /// Moves files to the trash (XDG trash spec). Volumes are skipped.
+    /// Where the files in the trash are (`$XDG_DATA_HOME/Trash/files`): shown as "Trash" in a folder window.
+    static std::filesystem::path TrashDir() noexcept;
+
+    /// Whether @p path is the trash, or inside it.
+    static bool InTrash(const std::filesystem::path &path) noexcept;
+
+    /// Shows the trash in a folder window (the one already showing it, if any).
+    void openTrash(const std::string &token = {}) noexcept;
+
+    /// Deletes everything in the trash for good (in the background).
+    void emptyTrash() noexcept;
+
+    /// Moves files to the trash (XDG trash spec). Volumes, and what's already in the trash, are skipped.
     void trash(const std::vector<const DeskEntry*> &entries) noexcept;
 
     /**
@@ -356,6 +369,7 @@ private:
     std::unique_ptr<CZTimer> m_rescanTimer; // Created once the CZCore exists (MApp)
     std::unique_ptr<CZTimer> m_menuTimer;
     std::shared_ptr<CZBus> m_bus;
+    std::unique_ptr<FileChooserPortal> m_fileChooser; // Apps' Open and Save dialogs (xdg-desktop-portal)
 };
 
 Desk *GetDesk() noexcept;

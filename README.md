@@ -48,6 +48,8 @@ Folders and disks opened from the desktop, the dock's Desk tile or the Go menu o
   folder, ⌘[ / ⌘] (or Alt+←/→) go back and forward, ⌘A selects all, Delete or ⌘⌫ moves to the trash,
   ⇧⌘N creates a folder, ⌘H shows hidden files, ⌘N opens another window, ⌘W closes it. ⇧⌘H, ⇧⌘D,
   ⇧⌘O, ⇧⌘L and ⇧⌘C go to Home, Desktop, Documents, Downloads and the system disk.
+- The **Trash** (the dock's trash tile, or **Go > Trash**) is shown in a window too. Its **Empty**
+  button deletes everything in it for good, after asking.
 - The window follows the folder's changes. If the folder goes away (deleted, its disk ejected), it
   shows the closest folder that still exists.
 

@@ -6,6 +6,8 @@
 #include <Nodes/FolderItem.h>
 #include <Window/FolderSidebar.h>
 #include <Surfaces/ContextMenu.h>
+#include <CZ/Marco/Roles/MDialog.h>
+#include <CZ/AK/Nodes/AKButton.h>
 #include <CZ/Marco/Roles/MToplevel.h>
 #include <CZ/AK/Nodes/AKSolidColor.h>
 #include <CZ/AK/Nodes/AKGridView.h>
@@ -73,12 +75,24 @@ namespace CZ { class CZEventSource; }
  * Date Modified, Size and Kind), switched from the toolbar like in Finder (the last one chosen is
  * remembered). Both only create the cells in view, so folders with thousands of files scroll as
  * smoothly as small ones. Clicking a column title of the list sorts by it (again: reversed).
+ *
+ * In Mode::Picker it's the base of the file chooser (see FilePicker): the same sidebar, toolbar and
+ * views, but nothing that changes files (no drag & drop, renaming, trash, cut/copy/paste or context
+ * menus besides New Folder and Show Hidden Files), no menus in the menu bar, and a subclass decides
+ * which files are shown (showsEntry()), whether several can be selected (allowsMultipleSelection())
+ * and what opening the selection does (openSelection()).
  */
-class FolderWindow final : public MToplevel
+class FolderWindow : public MToplevel
 {
 public:
-    FolderWindow(const std::filesystem::path &dir) noexcept;
+    /// A file manager window, or the base of a file chooser (see the class description).
+    enum class Mode { Browser, Picker };
+
+    FolderWindow(const std::filesystem::path &dir, Mode mode = Mode::Browser) noexcept;
     ~FolderWindow() noexcept;
+
+    Mode mode() const noexcept { return m_mode; }
+    bool picker() const noexcept { return m_mode == Mode::Picker; }
 
     /// The folder shown.
     const std::filesystem::path &folder() const noexcept { return m_dir; }
@@ -117,7 +131,7 @@ public:
      * A single folder is shown in this window (in a new one with @p newWindow). Several folders
      * open in their own windows. Files open with their default apps.
      */
-    void openSelection(bool newWindow = false) noexcept;
+    virtual void openSelection(bool newWindow = false) noexcept;
     void trashSelection() noexcept;
 
     /// The selected files on the clipboard: copied, or moved if @p cut, where they're pasted (see Desk::copyFiles()).
@@ -128,6 +142,12 @@ public:
 
     /// Creates a new folder here and selects it.
     void newFolder() noexcept;
+
+    /// Whether the trash is shown (not a folder inside it).
+    bool showsTrash() const noexcept;
+
+    /// Asks before deleting everything in the trash for good (the Empty button).
+    void askEmptyTrash() noexcept;
 
     /// Shows the info of the selected files (see InfoWindow), or of the folder shown if there are none.
     void infoSelection() noexcept;
@@ -160,6 +180,8 @@ public:
         ToolbarButton back { "chevron_left", &toolbar };
         ToolbarButton forward { "chevron_right", &toolbar };
         AKText title { "", &toolbar };
+        AKContainer toolbarSpacer { YGFlexDirectionRow, false, &toolbar }; // What follows is at the right
+        AKButton emptyTrash { "Empty", &toolbar }; // Showing the trash only (see askEmptyTrash())
         ViewPopUp viewSwitch { &toolbar }; // Grid or List
         // List view only: the column titles, scrolled horizontally with the list (in a clipping box)
         AKContainer listHeaderClip { YGFlexDirectionRow, true, this };
@@ -179,6 +201,24 @@ public:
     } content { this };
 
 protected:
+    /// Whether the file read @p entry is shown (Mode::Picker only: e.g. a file chooser's filters).
+    virtual bool showsEntry(const DeskEntry &entry) const noexcept { (void)entry; return true; }
+
+    /// showsEntry() changed: the files already read are shown again (Mode::Picker only).
+    void refilter() noexcept;
+
+    /// Whether several files can be selected at once (Ctrl/Shift clicks, the rubber band, ⌘A).
+    virtual bool allowsMultipleSelection() const noexcept { return true; }
+
+    /// The selection, the folder or the files shown are about to change (they may not have yet).
+    virtual void stateChanged() noexcept {}
+
+    /// The files shown (in view order).
+    const std::vector<DeskEntry> &entries() const noexcept { return m_entries; }
+
+    /// Whether the previous folder's files are still shown (see m_stale): nothing can be selected.
+    bool stale() const noexcept { return m_stale; }
+
     void layoutEvent(const CZLayoutEvent &e) override;
     void windowStateEvent(const CZWindowStateEvent &e) override;
     void pointerButtonEvent(const CZPointerButtonEvent &e) override;
@@ -186,6 +226,10 @@ protected:
     void keyboardKeyEvent(const CZKeyboardKeyEvent &e) override;
 
 private:
+    Mode m_mode;
+    std::vector<DeskEntry> m_read; // Mode::Picker: the files read, those shown or not (see refilter())
+    std::unique_ptr<MDialog> m_dialog; // "Are you sure you want to empty the trash?"
+
     /// Shows @p dir (without recording it), selecting the item @p select if any.
     void navigate(const std::filesystem::path &dir, const std::string &select = {}) noexcept;
 
@@ -376,7 +420,7 @@ private:
 
     // Its menus in the global menu bar, shown while it's active (see WindowMenuBar)
     std::unique_ptr<WindowMenuBar> m_menus;
-    void menusChanged() noexcept { if (m_menus) m_menus->scheduleUpdate(); }
+    void menusChanged() noexcept { if (m_menus) m_menus->scheduleUpdate(); stateChanged(); }
 };
 
 #endif // FOLDERWINDOW_H

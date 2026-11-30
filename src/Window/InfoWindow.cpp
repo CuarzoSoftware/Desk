@@ -95,6 +95,17 @@ InfoWindow::InfoWindow(const DeskEntry &entry) noexcept : m_entry(entry)
     const SkRegion empty;
     const SkFontStyle bold { SkFontStyle::kBold_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant };
 
+    // Transparent: the background view shows the blur (or its fallback color)
+    setColor(CZAdaptiveColor(0));
+    setBlurMaterial(MBlurMaterial::Popover);
+    background.setInputRegion(&empty);
+    background.setDisabledColor(AKTheme::WindowBackground);
+    background.layout().setPositionType(YGPositionTypeAbsolute);
+    background.layout().setPosition(YGEdgeLeft, 0.f);
+    background.layout().setPosition(YGEdgeTop, 0.f);
+    background.layout().setWidthPercent(100.f);
+    background.layout().setHeightPercent(100.f);
+
     /* Title bar: the window is dragged by it */
 
     titleBar.userCaps.add(UCWindowMove);

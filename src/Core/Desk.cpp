@@ -1,6 +1,7 @@
 #include <sys/stat.h>
 #include <CZ/Core/Utils/CZProcess.h>
 #include <Core/Desk.h>
+#include <Core/FileChooserPortal.h>
 #include <CZ/Core/CZTime.h>
 #include <Core/Log.h>
 #include <Surfaces/Background.h>
@@ -12,6 +13,7 @@
 #include <CZ/XDG/XDGDesktopEntry.h>
 #include <CZ/XDG/XDGMimeDatabase.h>
 #include <CZ/XDG/XDGTrash.h>
+#include <thread>
 #include <cmath>
 #include <CZ/XDG/XDGINI.h>
 #include <CZ/Marco/MDNDOffer.h>
@@ -93,6 +95,7 @@ Desk::Desk() noexcept
 
 Desk::~Desk() noexcept
 {
+    m_fileChooser.reset();
     m_infoWindows.clear();
     m_windows.clear();
     scanner.reset();
@@ -221,7 +224,7 @@ bool Desk::openFolder(const fs::path &requested, bool newWindow, const std::stri
 {
     std::error_code ec;
 
-    // E.g. trash:/// (or a folder that went away): the session's opener knows what to do
+    // E.g. a folder that went away: the session's opener knows what to do
     if (!fs::is_directory(requested, ec))
     {
         Log(CZInfo, CZLN, "Not a folder: {} (trying xdg-open)", requested.string());
@@ -364,6 +367,9 @@ std::vector<const DeskEntry*> Desk::volumes() const noexcept
 
 std::string Desk::displayName(const fs::path &dir) const noexcept
 {
+    if (dir == FolderWindow::Normalized(TrashDir()))
+        return "Trash";
+
     for (const DeskEntry *volume : volumes())
         if (volume->path == dir)
             return volume->name;
@@ -482,6 +488,13 @@ static int NewWindowMethod(sd_bus_message *m, void *, sd_bus_error *)
     return sd_bus_reply_method_return(m, "");
 }
 
+// The dock's trash tile
+static int OpenTrashMethod(sd_bus_message *m, void *, sd_bus_error *)
+{
+    GetDesk()->openTrash();
+    return sd_bus_reply_method_return(m, "");
+}
+
 /*
  * org.freedesktop.FileManager1 (the file manager interface apps use, e.g. a browser's "Show in
  * folder"). URIs are file:// URIs; the startup id is an activation token.
@@ -555,6 +568,13 @@ static int ShowURIs(sd_bus_message *m, ShowMode mode)
 
     for (const auto &uri : uris)
     {
+        // trash:/// (e.g. `gio open trash:///` with Desk as the file manager)
+        if (uri.starts_with("trash:"))
+        {
+            GetDesk()->openTrash(token);
+            continue;
+        }
+
         const fs::path path { PathFromURI(uri) };
 
         if (path.empty())
@@ -593,6 +613,7 @@ static const sd_bus_vtable DeskVTable[]
 {
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("NewWindow", "", "", NewWindowMethod, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("OpenTrash", "", "", OpenTrashMethod, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END
 };
 
@@ -621,6 +642,9 @@ void Desk::initBus() noexcept
 
     if (r < 0)
         Log(CZWarning, CZLN, "Can't own org.freedesktop.FileManager1 on the session bus: {}", strerror(-r));
+
+    // The file chooser portal backend (see data/cz-desk.portal)
+    m_fileChooser = std::make_unique<FileChooserPortal>(bus);
 }
 
 /* ------------------------------------ Desktop folder ------------------------------------- */
@@ -1144,11 +1168,55 @@ void Desk::announceLaunch(const XDGDesktopEntry &app) noexcept
     sd_bus_flush(m_bus->bus());
 }
 
+fs::path Desk::TrashDir() noexcept
+{
+    return XDGTrash::HomeDir() / "files";
+}
+
+bool Desk::InTrash(const fs::path &path) noexcept
+{
+    const fs::path trash { FolderWindow::Normalized(XDGTrash::HomeDir()) };
+    const fs::path rel { FolderWindow::Normalized(path).lexically_relative(trash) };
+    return !rel.empty() && *rel.begin() != "..";
+}
+
+void Desk::openTrash(const std::string &token) noexcept
+{
+    // Nothing was ever trashed: it's shown empty
+    std::error_code ec;
+    fs::create_directories(TrashDir(), ec);
+    openFolder(TrashDir(), false, {}, token);
+}
+
+void Desk::emptyTrash() noexcept
+{
+    // The files and what's known about them (where they were, when they were trashed)
+    const fs::path home { XDGTrash::HomeDir() };
+
+    std::thread([home]{
+        for (const char *sub : { "files", "info" })
+        {
+            std::error_code ec;
+
+            for (const auto &entry : fs::directory_iterator(home / sub, ec))
+            {
+                std::error_code rmEc;
+                fs::remove_all(entry.path(), rmEc);
+
+                if (rmEc)
+                    Log(CZError, CZLN, "Can't delete {}: {}", entry.path().string(), rmEc.message());
+            }
+        }
+
+        Log(CZInfo, CZLN, "Trash emptied");
+    }).detach();
+}
+
 void Desk::trash(const std::vector<const DeskEntry*> &entries) noexcept
 {
     for (const DeskEntry *e : entries)
     {
-        if (e->kind != DeskEntry::Kind::File)
+        if (e->kind != DeskEntry::Kind::File || InTrash(e->path))
             continue;
 
         std::string error;

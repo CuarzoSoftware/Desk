@@ -6,6 +6,7 @@
 #include <Nodes/IconView.h>
 #include <CZ/Marco/Roles/MToplevel.h>
 #include <CZ/Marco/Nodes/MPopUpButton.h>
+#include <CZ/Marco/Nodes/MVibrancyView.h>
 #include <CZ/AK/Nodes/AKContainer.h>
 #include <CZ/AK/Nodes/AKScroll.h>
 #include <CZ/AK/Nodes/AKWindowButtonGroup.h>
@@ -27,6 +28,8 @@
 
 /**
  * @brief The info of a file, folder or disk in a small window, like Finder's Get Info (⌘I).
+ *
+ * Its background is what's behind it, blurred (vibrancy, the Popover material).
  *
  * [title bar: window buttons, "<name> Info"]
  * [header: icon, name (bold), size / "Modified: ..."]
@@ -67,6 +70,9 @@ public:
 
     /// Reads the file again and shows it.
     void refresh() noexcept;
+
+    /* What's behind the window, blurred (vibrancy), or the window background color without it */
+    MVibrancyView background { this };
 
     /* Title bar */
     AKContainer titleBar { YGFlexDirectionRow, false, this };

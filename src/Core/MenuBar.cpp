@@ -132,7 +132,7 @@ MenuBar::MenuBar() noexcept
     addGoItem("Music", "", desk->userDir("MUSIC", "Music"));
     addGoItem("Videos", "", desk->userDir("VIDEOS", "Videos"));
     addDivider(m_go.get());
-    addAction(m_go.get(), "Trash", "", []{ Desk::Spawn({ "xdg-open", "trash:///" }); });
+    addAction(m_go.get(), "Trash", "", [desk]{ desk->openTrash(); });
 
     // The app menu's Quit doesn't apply: the desktop is always there (like Finder by default).
     m_client->onQuit.subscribe(this, []{ Log(CZInfo, CZLN, "Ignoring Quit: the desktop keeps running"); });

@@ -1,5 +1,6 @@
 #include <Surfaces/ContextMenu.h>
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
+#include <unistd.h>
 
 ContextMenu::ContextMenu() noexcept
 {

@@ -21,9 +21,12 @@
 #include <Nodes/SelectionBox.h>
 #include <Nodes/DragStack.h>
 #include <Nodes/DragGather.h>
+#include <Nodes/OpenZoom.h>
 #include <CZ/Marco/Roles/MDND.h>
 #include <CZ/Core/CZLinearAnimation.h>
 #include <CZ/AK/Nodes/AKText.h>
+#include <CZ/AK/Nodes/AKSearchField.h>
+#include <CZ/AK/Nodes/AKActivityIndicator.h>
 #include <CZ/AK/Effects/AKEdgeShadow.h>
 #include <CZ/Core/CZTimer.h>
 #include <filesystem>
@@ -35,6 +38,7 @@
 #include <unordered_set>
 
 namespace CZ { class CZEventSource; }
+class FileSearch;
 
 /**
  * @brief A window showing the files of a folder, like a Finder window in icon view.
@@ -51,7 +55,8 @@ namespace CZ { class CZEventSource; }
  *
  * Keyboard (⌘ = Ctrl): arrows move the selection, Enter or ⌘↓ opens it, ⌘↑ / Backspace goes to the
  * enclosing folder, ⌘[ ⌘] / Alt+←→ go back and forward, ⌘A selects all, Delete or ⌘⌫ moves to the
- * trash, ⇧⌘N creates a folder, ⌘H shows hidden files, ⌘N opens another window and ⌘W closes it.
+ * trash, ⇧⌘N creates a folder, ⌘H shows hidden files, ⌘F searches, ⌘N opens another window and ⌘W
+ * closes it.
  * ⌘I shows the info of the selected files (of the folder, if there are none: see InfoWindow).
  * ⇧⌘H, ⇧⌘D, ⇧⌘O, ⇧⌘L and ⇧⌘C go to Home, Desktop, Documents, Downloads and the system disk.
  *
@@ -75,6 +80,12 @@ namespace CZ { class CZEventSource; }
  * Date Modified, Size and Kind), switched from the toolbar like in Finder (the last one chosen is
  * remembered). Both only create the cells in view, so folders with thousands of files scroll as
  * smoothly as small ones. Clicking a column title of the list sorts by it (again: reversed).
+ *
+ * The search field (⌘F, at the toolbar's right) finds the files of the folder and its subfolders
+ * whose names contain what's typed (see FileSearch): they replace the folder's files as they're
+ * found, in either view, sorted like them, and act like them (opened, dragged, renamed, trashed...).
+ * Clearing the field (or Escape in it) shows the folder again; going to another folder ends the
+ * search.
  *
  * In Mode::Picker it's the base of the file chooser (see FilePicker): the same sidebar, toolbar and
  * views, but nothing that changes files (no drag & drop, renaming, trash, cut/copy/paste or context
@@ -140,7 +151,7 @@ public:
     /// The clipboard's files into the folder shown (see Desk::pasteInto()).
     void paste() noexcept;
 
-    /// Creates a new folder here and selects it.
+    /// Creates a new folder here and selects it, its name ready to be typed (like Finder).
     void newFolder() noexcept;
 
     /// Whether the trash is shown (not a folder inside it).
@@ -166,6 +177,17 @@ public:
     SortColumn sortColumn() const noexcept { return m_sortColumn; }
     bool sortAscending() const noexcept { return m_sortAscending; }
 
+    /// Finds the files of the folder and its subfolders whose names contain @p query (see the
+    /// class description). Empty: shows the folder's files again.
+    void searchFor(const std::string &query) noexcept;
+
+    /// The text searched (empty: the folder's files are shown).
+    const std::string &searchQuery() const noexcept { return m_searchQuery; }
+    bool searching() const noexcept { return !m_searchQuery.empty(); }
+
+    /// Gives the keyboard to the search field (⌘F).
+    void focusSearch() noexcept;
+
     /// Shows the hidden files (starting with ".") too.
     void setShowsHidden(bool shows) noexcept;
     bool showsHidden() const noexcept { return m_showsHidden; }
@@ -183,6 +205,8 @@ public:
         AKContainer toolbarSpacer { YGFlexDirectionRow, false, &toolbar }; // What follows is at the right
         AKButton emptyTrash { "Empty", &toolbar }; // Showing the trash only (see askEmptyTrash())
         ViewPopUp viewSwitch { &toolbar }; // Grid or List
+        AKSearchField searchField { "Search", &toolbar };     // Not in Mode::Picker (see FilePicker)
+        AKActivityIndicator searchActivity { 16, &searchField }; // In place of its magnifying glass while searching (see searchFor())
         // List view only: the column titles, scrolled horizontally with the list (in a clipping box)
         AKContainer listHeaderClip { YGFlexDirectionRow, true, this };
         FolderListHeader listHeader { DESK_WINDOW_LIST_INSET, &listHeaderClip };
@@ -241,6 +265,24 @@ private:
 
     /// The folder was read: shown (keeping the selection of the files still there).
     void showEntries(std::vector<DeskEntry> &&entries) noexcept;
+
+    /// Matches of the search found (see searchFor()): added to those shown.
+    void showMatches(std::vector<DeskEntry> &&matches, bool finished) noexcept;
+
+    /// Searching: the matches that are gone (moved, deleted) are no longer shown (instead of rescan()).
+    void pruneMatches() noexcept;
+
+    /// Ends the search (if any) without showing the folder's files again (e.g. going to another one).
+    void stopSearch() noexcept;
+
+    /// Hides the selection of the files shown and forgets it (they're about to be replaced).
+    void forgetSelection() noexcept;
+
+    /// Shows the activity indicator in the search field instead of its magnifying glass (or back).
+    void setSearchActive(bool active) noexcept;
+
+    /// The window's and toolbar's titles: the folder's name (searching: what's searched too).
+    void updateTitle() noexcept;
 
     /// Watches m_dir for changes (inotify).
     void watch() noexcept;
@@ -312,6 +354,10 @@ private:
     /// Whether the drag carries this folder's own files only (dropping them here does nothing).
     bool dragsFromHere(MDNDOffer &offer) const noexcept;
 
+    /// The files and apps of the selection about to be opened (not folders): their icons grow in
+    /// place while fading out (see OpenZoom), those in view (a few of them at most, it's a hint).
+    void animateOpening() noexcept;
+
     /// Where the icon of @p index is drawn (content coordinates; small in the list).
     SkRect iconRect(size_t index) const noexcept;
 
@@ -355,10 +401,18 @@ private:
     std::unordered_map<std::string, size_t> m_indexByKey;
     std::unordered_set<std::string> m_selected;
 
+    // Searching (see searchFor()): the matches are shown instead of the folder's files, keyed by their paths
+    std::string m_searchQuery;
+    std::unique_ptr<FileSearch> m_search; // In progress
+    UInt64 m_searchStartMs { 0 };
+    CZTimer m_searchTimer;          // Typing: searched once it pauses (see DESK_SEARCH_DELAY_MS)
+    std::filesystem::path m_renamingPath; // The match being renamed (its new key is its file name)
+
     // Reading (see rescan())
     UInt64 m_scanId { 0 };          // The read in progress (0: none)
     UInt32 m_scanStartMs { 0 };
     std::string m_selectWhenLoaded; // Selected once the folder is read
+    bool m_renameWhenLoaded { false }; // And its name edited (a new folder, see newFolder())
 
     std::string m_lastSelectedKey; // Where the arrow keys move from
     std::string m_anchorKey;       // Where a Shift+click range starts (the list, see selectRange())
@@ -417,6 +471,9 @@ private:
     CZTimer m_renameTimer;
 
     std::unique_ptr<ContextMenu> m_menu;
+
+    // Opening animations (see animateOpening()), destroyed once finished
+    std::vector<std::unique_ptr<OpenZoom>> m_openZooms;
 
     // Its menus in the global menu bar, shown while it's active (see WindowMenuBar)
     std::unique_ptr<WindowMenuBar> m_menus;

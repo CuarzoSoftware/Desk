@@ -44,6 +44,10 @@ Folders and disks opened from the desktop, the dock's Desk tile or the Go menu o
 - Double click a folder to open it in the same window (Ctrl+double click: a new window). Other files
   open with their default apps. Back and forward go through the folders shown before.
 - Right click for Open, Open With, Set Desktop Picture, Move to Trash, New Folder or Show Hidden Files.
+- The **search field** at the toolbar's right (⌘F, or **File > Find**) finds the files whose names
+  contain what you type, in the folder and all its subfolders. Matches appear as they're found,
+  closest folders first, and work like any other file (open, drag, rename, trash). Clear the field
+  or press Escape to see the folder again. Going to another folder ends the search.
 - Keyboard (⌘ = Ctrl): arrows select, Enter or ⌘↓ opens, ⌘↑ or Backspace goes to the enclosing
   folder, ⌘[ / ⌘] (or Alt+←/→) go back and forward, ⌘A selects all, Delete or ⌘⌫ moves to the trash,
   ⇧⌘N creates a folder, ⌘H shows hidden files, ⌘N opens another window, ⌘W closes it. ⇧⌘H, ⇧⌘D,

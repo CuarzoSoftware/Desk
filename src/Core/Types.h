@@ -103,6 +103,9 @@ constexpr Float32 DESK_AUTOSCROLL_SPEED { 10.f };   // Points per second for eac
 constexpr Float32 DESK_AUTOSCROLL_MAX   { 2400.f }; // Points per second, at most
 constexpr UInt32  DESK_RESCAN_DELAY_MS  { 150 };  // Coalesces bursts of file system events
 constexpr UInt32  DESK_STALE_VIEW_MS    { 300 };  // Longest a folder window keeps showing the previous folder while reading the new one
+constexpr UInt32  DESK_SEARCH_DELAY_MS  { 200 };   // Typing in a folder window's search field: searched once it pauses this long
+constexpr UInt32  DESK_SEARCH_BATCH_MS  { 100 };   // Matches shown at most this often while searching (see FileSearch)
+constexpr size_t  DESK_SEARCH_MAX_RESULTS { 10000 }; // A search stops once it found this many files
 constexpr Int32   DESK_THUMBNAIL_MAX_MB { 64 };   // Bigger pictures get the generic image icon
 constexpr Int32   DESK_ICON_LOAD_SIZE   { 256 };  // Themed icons are loaded at this size
 #define DESK_ICON_THEME "WhiteSur-light"

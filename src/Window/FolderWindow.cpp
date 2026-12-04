@@ -2,6 +2,7 @@
 #include <Window/FolderWindow.h>
 #include <Core/Log.h>
 #include <Core/FolderScanner.h>
+#include <Core/FileSearch.h>
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKTheme.h>
 #include <CZ/Core/CZCore.h>
@@ -57,6 +58,25 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
     m_bandScrollTimer.setCallback([this](CZTimer*){ bandAutoScroll(); });
     content.selectionBox.setWindowColors();
 
+    // The search field (a file chooser has its own, see FilePicker)
+    m_searchTimer.setCallback([this](CZTimer*){ searchFor(content.searchField.text()); });
+
+    if (picker())
+        content.searchField.setVisible(false);
+    else
+    {
+        // Typing: searched once it pauses. Cleared: the folder's files right away
+        content.searchField.onTextChanged.subscribe(this, [this](const std::string &text){
+            if (text.empty())
+                searchFor({});
+            else
+                m_searchTimer.start(DESK_SEARCH_DELAY_MS);
+        });
+
+        // Enter: now
+        content.searchField.onSubmit.subscribe(this, [this](const std::string &text){ searchFor(text); });
+    }
+
     // Files dragged over the window (from it, other windows, the desktop or other apps). Not
     // into a file chooser
     if (!picker())
@@ -80,6 +100,29 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
     for (RenameField *field : { &content.gridRenameField, &content.listRenameField })
     {
         field->onRenamed = [this](const std::string &key){
+            const fs::path from { std::exchange(m_renamingPath, {}) };
+
+            // A match (in some folder): its entry replaced, still shown (like Finder)
+            if (searching() && !from.empty())
+            {
+                const auto index { indexOf(from.string()) };
+
+                if (!index)
+                    return;
+
+                std::error_code ec;
+                const fs::path to { from.parent_path() / key };
+                const fs::directory_entry file { to, ec };
+                DeskEntry entry { Desk::EntryFor(*GetDesk()->xdgkit, file) };
+                entry.key = to.string();
+                m_selected.erase(from.string());
+                m_entries[*index] = std::move(entry);
+                sortEntries();
+                view().reloadItems();
+                selectOnly(indexOf(to.string()));
+                return;
+            }
+
             m_selectWhenLoaded = key;
             rescan();
         };
@@ -173,7 +216,9 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
     m_inotify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
 
     if (m_inotify >= 0)
-        m_inotifySource = CZEventSource::Make(m_inotify, EPOLLIN, CZOwn::Borrow, [this](int fd, UInt32, CZEventSource*){
+        // Owned by the source: closed once the CZCore forgot it (later, by fd number), so another
+        // window can't get the same number meanwhile and be forgotten instead
+        m_inotifySource = CZEventSource::Make(m_inotify, EPOLLIN, CZOwn::Own, [this](int fd, UInt32, CZEventSource*){
             alignas(inotify_event) char buf[4096];
 
             while (read(fd, buf, sizeof(buf)) > 0) {}
@@ -183,6 +228,9 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
         });
     else
         Log(CZWarning, CZLN, "inotify unavailable ({}): folder windows won't refresh by themselves", strerror(errno));
+
+    if (!m_inotifySource)
+        m_inotify = -1; // Closed by CZEventSource::Make()
 
     navigate(dir);
     updateNavigation();
@@ -204,10 +252,9 @@ FolderWindow::~FolderWindow() noexcept
     if (m_scanId && GetDesk()->scanner)
         GetDesk()->scanner->cancel(m_scanId);
 
-    m_inotifySource.reset();
+    m_search.reset();
 
-    if (m_inotify >= 0)
-        close(m_inotify);
+    m_inotifySource.reset(); // Closes the inotify fd (later, see the constructor)
 }
 
 FolderWindow::Content::Content(AKNode *parent) noexcept : AKSolidColor(AKTheme::WindowBackground, parent)
@@ -242,6 +289,18 @@ FolderWindow::Content::Content(AKNode *parent) noexcept : AKSolidColor(AKTheme::
     emptyTrash.layout().setFlexShrink(0.f);
     emptyTrash.layout().setMargin(YGEdgeRight, 8.f);
     emptyTrash.setVisible(false);
+
+    // Searching: the activity indicator where the field's magnifying glass is, of its size (see
+    // FolderWindow::setSearchActive()). Clicks on it reach the field
+    searchActivity.insertAfter(&searchField.searchIcon);
+    searchActivity.layout().setFlexShrink(0.f);
+    searchActivity.setInputRegion(&empty);
+    searchActivity.stop();
+    searchActivity.setVisible(false);
+    searchField.layout().setWidth(180.f);
+    searchField.layout().setMinWidth(100.f);
+    searchField.layout().setFlexShrink(1.f);
+    searchField.layout().setMargin(YGEdgeLeft, 8.f);
 
     // Cells of the same size, as many per row as fit
     grid.layout().setFlex(1.f);
@@ -363,26 +422,21 @@ void FolderWindow::navigate(const fs::path &requested, const std::string &select
     content.gridRenameField.cancel();
     content.listRenameField.cancel();
     endBand();
+    stopSearch(); // Within the folder shown
     m_renameTimer.stop();
     m_renameCandidate.clear();
     m_dir = dir;
     m_lastClickMs = 0;
-    m_lastSelectedKey.clear();
-    m_anchorKey.clear();
 
-    const std::string name { GetDesk()->displayName(dir) };
-    setTitle(name);
-    content.title.setText(name);
+    updateTitle();
     content.emptyTrash.setVisible(!picker() && showsTrash());
     content.emptyTrash.setEnabled(false); // Until it's read (see showEntries())
     sidebar.setCurrentFolder(dir);
 
     // A new folder: the previous one's files stay in view until it's read (see m_stale), unselected
-    for (const auto &[i, cell] : view().visibleCells())
-        setCellSelected(*cell, false);
-
-    m_selected.clear();
+    forgetSelection();
     m_selectWhenLoaded = select;
+    m_renameWhenLoaded = false;
 
     if (!m_entries.empty())
     {
@@ -406,6 +460,24 @@ void FolderWindow::clearStale() noexcept
     m_indexByKey.clear();
     view().setItemCount(0);
     view().setOffset(0.f, 0.f);
+}
+
+void FolderWindow::updateTitle() noexcept
+{
+    const std::string name { GetDesk()->displayName(m_dir) };
+    const std::string title { searching() ? "Searching \u201C" + name + "\u201D" : name };
+    setTitle(title);
+    content.title.setText(title);
+}
+
+void FolderWindow::forgetSelection() noexcept
+{
+    for (const auto &[i, cell] : view().visibleCells())
+        setCellSelected(*cell, false);
+
+    m_selected.clear();
+    m_lastSelectedKey.clear();
+    m_anchorKey.clear();
 }
 
 void FolderWindow::updateNavigation() noexcept
@@ -461,6 +533,13 @@ void FolderWindow::rescan() noexcept
 
     if (leaveIfGone())
         return;
+
+    // The matches of a search are shown instead (in other folders too: not read again)
+    if (searching())
+    {
+        pruneMatches();
+        return;
+    }
 
     // Read in the background (big or slow folders never block the window)
     auto &scanner { *GetDesk()->scanner };
@@ -521,10 +600,161 @@ void FolderWindow::showEntries(std::vector<DeskEntry> &&entries) noexcept
         const std::string name { std::move(m_selectWhenLoaded) };
         m_selectWhenLoaded.clear();
         selectOnly(indexOf(name));
+
+        // A new folder: its name ready to be typed
+        if (std::exchange(m_renameWhenLoaded, false) && indexOf(name))
+            renameSelection();
     }
 
     // The file being renamed may have moved (or be gone)
     placeRename();
+}
+
+/* ---------------------------------------- Searching ---------------------------------------- */
+
+void FolderWindow::searchFor(const std::string &text) noexcept
+{
+    m_searchTimer.stop();
+
+    if (picker())
+        return;
+
+    // Spaces around it don't count
+    const size_t first { text.find_first_not_of(" \t") };
+    const std::string query { first == std::string::npos ? std::string {} : text.substr(first, text.find_last_not_of(" \t") - first + 1) };
+
+    if (query == m_searchQuery)
+        return;
+
+    const bool wasSearching { searching() };
+    m_search.reset();
+    content.gridRenameField.cancel();
+    content.listRenameField.cancel();
+    endBand();
+    m_renameTimer.stop();
+    m_renameCandidate.clear();
+    m_lastClickMs = 0;
+    m_selectWhenLoaded.clear();
+    forgetSelection();
+
+    m_searchQuery = query;
+    updateTitle();
+    menusChanged();
+
+    // The files shown stay in view until the first matches (or the folder's files) come (see m_stale)
+    if (!m_entries.empty())
+    {
+        m_stale = true;
+        m_staleTimer.start(DESK_STALE_VIEW_MS);
+    }
+
+    // Cleared: the folder's files again
+    if (query.empty())
+    {
+        setSearchActive(false);
+
+        if (wasSearching)
+            rescan();
+
+        return;
+    }
+
+    // The folder's files are no longer needed
+    if (m_scanId)
+    {
+        GetDesk()->scanner->cancel(m_scanId);
+        m_scanId = 0;
+    }
+
+    m_rescanTimer.stop();
+    setSearchActive(true);
+    m_searchStartMs = CZTime::Ms();
+    m_search = std::make_unique<FileSearch>(m_dir, query, m_showsHidden, [this](std::vector<DeskEntry> &&matches, bool finished){
+        showMatches(std::move(matches), finished);
+    });
+}
+
+void FolderWindow::showMatches(std::vector<DeskEntry> &&matches, bool finished) noexcept
+{
+    menusChanged();
+
+    // The first ones: replace the files shown before, from the top
+    if (m_stale)
+    {
+        m_stale = false;
+        m_staleTimer.stop();
+        m_entries.clear();
+        m_indexByKey.clear();
+        view().setOffset(0.f, 0.f);
+    }
+
+    m_entries.insert(m_entries.end(), std::make_move_iterator(matches.begin()), std::make_move_iterator(matches.end()));
+    sortEntries();
+    view().setItemCount(m_entries.size());
+    placeRename();
+
+    if (finished)
+    {
+        setSearchActive(false);
+        Log(CZDebug, CZLN, "Searching \"{}\" in {}: {} files found in {} ms", m_searchQuery, m_dir.string(), m_entries.size(), CZTime::Ms() - m_searchStartMs);
+    }
+}
+
+void FolderWindow::pruneMatches() noexcept
+{
+    if (m_stale)
+        return;
+
+    const size_t count { m_entries.size() };
+
+    std::erase_if(m_entries, [](const DeskEntry &entry){
+        std::error_code ec;
+        return !fs::exists(fs::symlink_status(entry.path, ec));
+    });
+
+    if (m_entries.size() == count)
+        return;
+
+    menusChanged();
+    sortEntries();
+    std::erase_if(m_selected, [this](const std::string &key){ return !m_indexByKey.contains(key); });
+    view().setItemCount(m_entries.size());
+    placeRename();
+}
+
+void FolderWindow::stopSearch() noexcept
+{
+    m_searchTimer.stop();
+    m_search.reset();
+    setSearchActive(false);
+
+    if (!searching() && content.searchField.text().empty())
+        return;
+
+    m_searchQuery.clear();
+    content.searchField.clear(); // Not searching anymore: nothing else happens (see searchFor())
+    updateTitle();
+    menusChanged();
+}
+
+void FolderWindow::setSearchActive(bool active) noexcept
+{
+    content.searchField.searchIcon.setVisible(!active);
+    content.searchActivity.setVisible(active);
+
+    if (active)
+        content.searchActivity.start();
+    else
+        content.searchActivity.stop();
+}
+
+void FolderWindow::focusSearch() noexcept
+{
+    if (picker())
+        return;
+
+    content.searchField.editor.setKeyboardFocus(true);
+    content.searchField.editor.selectAll();
 }
 
 /* ---------------------------------------- Selection ---------------------------------------- */
@@ -743,8 +973,17 @@ void FolderWindow::sortEntries() noexcept
         return strcasecmp(a.name.c_str(), b.name.c_str()) < 0;
     };
 
+    // Searching: the matches of the folder first, then those of its subfolders, level by level
+    // (their keys are their paths, see FileSearch)
+    const bool byDepth { searching() };
+    const auto depth = [](const DeskEntry &e) { return std::count(e.key.begin(), e.key.end(), '/'); };
+
     // Ties by name (always ascending, like Finder)
     std::stable_sort(m_entries.begin(), m_entries.end(), [&](const DeskEntry &a, const DeskEntry &b) {
+        if (byDepth)
+            if (const auto da { depth(a) }, db { depth(b) }; da != db)
+                return da < db;
+
         int order { 0 };
 
         switch (m_sortColumn)
@@ -791,6 +1030,8 @@ void FolderWindow::openSelection(bool newWindow) noexcept
         }
     }
 
+    animateOpening();
+
     // The entries are owned by the items: copied (opening may rescan)
     std::vector<DeskEntry> copies;
 
@@ -803,6 +1044,43 @@ void FolderWindow::openSelection(bool newWindow) noexcept
         pointers.emplace_back(&e);
 
     GetDesk()->open(pointers);
+}
+
+void FolderWindow::animateOpening() noexcept
+{
+    // Those of earlier openings that ended
+    std::erase_if(m_openZooms, [](const auto &zoom){ return zoom->finished(); });
+
+    const SkRect shown { SkRect::Make(view().worldRect()) };
+    size_t animated { 0 };
+
+    for (size_t i = 0; i < m_entries.size() && animated < 6; i++)
+    {
+        const DeskEntry &e { m_entries[i] };
+
+        // Folders and disks open in a window (this one or their own) instead
+        if (!isSelected(i) || e.kind == DeskEntry::Kind::Volume || (!e.launcher && e.mimeType == "inode/directory"))
+            continue;
+
+        // Only those in view: from where their icon node is drawn (surface coordinates, like the
+        // subsurface's position)
+        const AKNode *cell { view().cell(i) };
+
+        if (!cell)
+            continue;
+
+        const SkRect icon { SkRect::Make(m_listView ? static_cast<const FolderListRow*>(cell)->icon.worldRect()
+                                                    : static_cast<const FolderItem*>(cell)->icon.worldRect()) };
+
+        if (icon.isEmpty() || !SkRect::Intersects(icon, shown))
+            continue;
+
+        if (auto image { iconImage(i) })
+        {
+            m_openZooms.emplace_back(std::make_unique<OpenZoom>(*this, image, icon));
+            animated++;
+        }
+    }
 }
 
 void FolderWindow::copySelection(bool cut) noexcept
@@ -860,8 +1138,13 @@ void FolderWindow::newFolder() noexcept
     if (name.empty())
         return;
 
-    // Selected once it's read
+    // Shown in the folder, not among the matches of a search
+    if (searching())
+        content.searchField.clear();
+
+    // Selected once it's read, its name edited
     m_selectWhenLoaded = name;
+    m_renameWhenLoaded = !picker();
     rescan();
 }
 
@@ -873,6 +1156,15 @@ void FolderWindow::setShowsHidden(bool shows) noexcept
         return;
 
     m_showsHidden = shows;
+
+    // Searching: again, with or without them
+    if (searching())
+    {
+        const std::string query { std::exchange(m_searchQuery, {}) };
+        searchFor(query);
+        return;
+    }
+
     rescan();
 }
 
@@ -890,6 +1182,9 @@ void FolderWindow::renameSelection() noexcept
 
     if (!index)
         return;
+
+    // A match: its key is its path, the new one its file name (see the fields' onRenamed)
+    m_renamingPath = searching() ? m_entries[*index].path : fs::path {};
 
     // Fully in view first (now or once laid out: the field follows, see placeRename())
     view().scrollToItem(*index);
@@ -1441,8 +1736,8 @@ void FolderWindow::dragOver(MDNDOffer &offer, const SkPoint &pos) noexcept
     setDropTarget({});
 
     // Elsewhere over the files: into the folder shown (files already here stay). Not over the
-    // rest of the sidebar or the toolbar
-    if (m_stale || dragsFromHere(offer) || !SkRect::Make(view().worldRect()).contains(pos.x(), pos.y()))
+    // rest of the sidebar or the toolbar, nor among the matches of a search (from other folders)
+    if (m_stale || searching() || dragsFromHere(offer) || !SkRect::Make(view().worldRect()).contains(pos.x(), pos.y()))
     {
         offer.accept("");
         return;
@@ -1503,7 +1798,7 @@ void FolderWindow::dropped(MDNDOffer &offer, const SkPoint &pos) noexcept
         return;
     }
 
-    if (!m_stale && !dragsFromHere(offer) && SkRect::Make(view().worldRect()).contains(pos.x(), pos.y()))
+    if (!m_stale && !searching() && !dragsFromHere(offer) && SkRect::Make(view().worldRect()).contains(pos.x(), pos.y()))
         desk->dropInto(m_dir, false, offer);
 }
 
@@ -1829,6 +2124,18 @@ void FolderWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
     if (!e.isPressed || renameField().active())
         return;
 
+    // Typing a search: the field's keys (Escape clears it, Enter searches now). Down: to the files
+    if (content.searchField.editor.hasKeyboardFocus())
+    {
+        if (e.code == KEY_DOWN && !m_entries.empty())
+        {
+            setKeyboardFocus(true);
+            moveSelection(0, 1);
+        }
+
+        return;
+    }
+
     // The Enter that just renamed (the field is closed by now): not an open
     if ((e.code == KEY_ENTER || e.code == KEY_KPENTER) && m_renameSubmitMs != 0 && CZTime::Ms() - m_renameSubmitMs < 200)
     {
@@ -1951,6 +2258,10 @@ void FolderWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
     case KEY_H:
         if (ctrl)
             setShowsHidden(!m_showsHidden);
+        break;
+    case KEY_F:
+        if (ctrl)
+            focusSearch();
         break;
     case KEY_N:
         if (ctrl)

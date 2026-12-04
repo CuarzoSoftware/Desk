@@ -427,8 +427,9 @@ void Background::newFolder() noexcept
 {
     const std::string key { GetDesk()->newFolder() };
 
+    // Its name ready to be typed (like Finder)
     if (DeskItem *created { item(key) })
-        selectOnly(created);
+        startRename(*created);
 }
 
 void Background::startRename(DeskItem &target) noexcept

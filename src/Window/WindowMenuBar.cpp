@@ -37,6 +37,8 @@ WindowMenuBar::WindowMenuBar(FolderWindow &window) noexcept : m_window(window)
     addDivider(file.get());
     addAction(file.get(), "Get Info", "⌘I", [w]{ w->infoSelection(); }); // Nothing selected: the folder's
     addDivider(file.get());
+    addAction(file.get(), "Find", "⌘F", [w]{ w->focusSearch(); });
+    addDivider(file.get());
     m_rename = addAction(file.get(), "Rename", "F2", [w]{ w->renameSelection(); });
     m_trash = addAction(file.get(), "Move to Trash", "⌘⌫", [w]{ w->trashSelection(); });
     addDivider(file.get());

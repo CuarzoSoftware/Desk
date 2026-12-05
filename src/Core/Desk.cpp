@@ -2,6 +2,7 @@
 #include <CZ/Core/Utils/CZProcess.h>
 #include <Core/Desk.h>
 #include <Core/FileChooserPortal.h>
+#include <Core/WallpaperPortal.h>
 #include <CZ/Core/CZTime.h>
 #include <Core/Log.h>
 #include <Surfaces/Background.h>
@@ -95,6 +96,7 @@ Desk::Desk() noexcept
 
 Desk::~Desk() noexcept
 {
+    m_wallpaper.reset();
     m_fileChooser.reset();
     m_infoWindows.clear();
     m_windows.clear();
@@ -537,6 +539,11 @@ static fs::path PathFromURI(const std::string &uri) noexcept
     return fs::path(path).lexically_normal();
 }
 
+fs::path Desk::PathFromURI(const std::string &uri) noexcept
+{
+    return ::PathFromURI(uri);
+}
+
 enum class ShowMode { Folders, Items, Properties };
 
 static int ShowURIs(sd_bus_message *m, ShowMode mode)
@@ -643,7 +650,8 @@ void Desk::initBus() noexcept
     if (r < 0)
         Log(CZWarning, CZLN, "Can't own org.freedesktop.FileManager1 on the session bus: {}", strerror(-r));
 
-    // The file chooser portal backend (see data/cz-desk.portal)
+    // The portal backends (see data/cz-desk.portal): both on the bus name the file chooser owns
+    m_wallpaper = std::make_unique<WallpaperPortal>(bus);
     m_fileChooser = std::make_unique<FileChooserPortal>(bus);
 }
 

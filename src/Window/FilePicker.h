@@ -25,6 +25,9 @@
  * the folder shown, with the name typed (clicking a file copies its name); replacing a file is
  * confirmed first. Kind::SaveFiles chooses a folder for the app's files (replacing confirmed too).
  *
+ * Files and folders are renamed like in folder windows (clicking the name of the one selected, F2
+ * or the right click menu), and New Folder starts with its name being edited.
+ *
  * The search field shows the files of the folder whose names contain what's typed. Escape, the
  * window's close button or Cancel cancel it.
  *

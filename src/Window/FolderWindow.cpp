@@ -127,8 +127,9 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
             rescan();
         };
 
-        // Enter: the key press reaches the window too (after the field closed), see keyboardKeyEvent()
-        field->editor.onSubmit.subscribe(this, [this]{ m_renameSubmitMs = CZTime::Ms(); });
+        // Enter and Escape: the key press reaches the window too (after the field closed), see renameOwnsKey()
+        field->editor.onSubmit.subscribe(this, [this]{ m_renameClosedMs = CZTime::Ms(); m_renameClosedKey = KEY_ENTER; });
+        field->editor.onCancel.subscribe(this, [this]{ m_renameClosedMs = CZTime::Ms(); m_renameClosedKey = KEY_ESC; });
     }
 
     // Scrolled: the name being edited and the rubber band follow
@@ -1144,7 +1145,7 @@ void FolderWindow::newFolder() noexcept
 
     // Selected once it's read, its name edited
     m_selectWhenLoaded = name;
-    m_renameWhenLoaded = !picker();
+    m_renameWhenLoaded = true;
     rescan();
 }
 
@@ -1169,6 +1170,26 @@ void FolderWindow::setShowsHidden(bool shows) noexcept
 }
 
 /* ----------------------------------------- Renaming ----------------------------------------- */
+
+bool FolderWindow::renameOwnsKey(const CZKeyboardKeyEvent &e) noexcept
+{
+    if (renameField().active())
+        return true;
+
+    if (m_renameClosedMs == 0 || CZTime::Ms() - m_renameClosedMs >= 200)
+        return false;
+
+    const UInt32 code { e.code == KEY_KPENTER ? UInt32(KEY_ENTER) : e.code };
+
+    // Its press (the release is ignored by the shortcuts anyway): once
+    if (code == m_renameClosedKey && e.isPressed)
+    {
+        m_renameClosedMs = 0;
+        return true;
+    }
+
+    return false;
+}
 
 void FolderWindow::renameSelection() noexcept
 {
@@ -2017,9 +2038,8 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
             if (!isSelected(*target))
                 selectOnly(target);
 
-            // Nothing to do with files in a file chooser but choosing them
-            if (!picker())
-                openItemsMenu(e);
+            // In a file chooser: only renaming (see openItemsMenu())
+            openItemsMenu(e);
         }
         else
         {
@@ -2058,7 +2078,7 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
     const bool ctrlHeld { multiple && CtrlHeld() }, shiftHeld { multiple && ShiftHeld() };
 
     // The name of the only file selected: renamed on release (see above)
-    if (!picker() && !ctrlHeld && !shiftHeld && m_selected.size() == 1 && isSelected(*target))
+    if (!ctrlHeld && !shiftHeld && m_selected.size() == 1 && isSelected(*target))
     {
         bool onName { false };
 
@@ -2120,8 +2140,8 @@ void FolderWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
 {
     MToplevel::keyboardKeyEvent(e);
 
-    // Typing a name (see RenameField)
-    if (!e.isPressed || renameField().active())
+    // Typing a name (see RenameField), or the key that just closed it
+    if (!e.isPressed || renameOwnsKey(e))
         return;
 
     // Typing a search: the field's keys (Escape clears it, Enter searches now). Down: to the files
@@ -2136,13 +2156,6 @@ void FolderWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
         return;
     }
 
-    // The Enter that just renamed (the field is closed by now): not an open
-    if ((e.code == KEY_ENTER || e.code == KEY_KPENTER) && m_renameSubmitMs != 0 && CZTime::Ms() - m_renameSubmitMs < 200)
-    {
-        m_renameSubmitMs = 0;
-        return;
-    }
-
     auto *desk { GetDesk() };
     const bool ctrl { CtrlHeld() }, shift { ShiftHeld() }, alt { AltHeld() };
 
@@ -2150,7 +2163,7 @@ void FolderWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
     if (picker() && !(ctrl && shift))
         switch (e.code)
         {
-        case KEY_DELETE: case KEY_F2: case KEY_X: case KEY_C: case KEY_V: case KEY_I: case KEY_N: case KEY_W:
+        case KEY_DELETE: case KEY_X: case KEY_C: case KEY_V: case KEY_I: case KEY_N: case KEY_W:
             return;
         case KEY_BACKSPACE:
             if (ctrl)
@@ -2302,6 +2315,18 @@ void FolderWindow::openItemsMenu(const CZPointerButtonEvent &event) noexcept
 
     for (const DeskEntry *e : entries)
         copies.emplace_back(*e);
+
+    // A file chooser: nothing to do with files but choosing them, and renaming them
+    if (picker())
+    {
+        if (entries.size() != 1 || entries.front()->kind != DeskEntry::Kind::File || entries.front()->launcher)
+            return;
+
+        m_menu->open(*this, SkIPoint::Make(Int32(pos.x()), Int32(pos.y())), event, [this](ContextMenu &menu){
+            menu.addAction("Rename", [this]{ renameSelection(); });
+        });
+        return;
+    }
 
     m_menu->open(*this, SkIPoint::Make(Int32(pos.x()), Int32(pos.y())), event, [this, copies](ContextMenu &menu){
         auto *desk { GetDesk() };

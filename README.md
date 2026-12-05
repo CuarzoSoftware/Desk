@@ -75,6 +75,16 @@ shown (or the desktop folder). Other apps can ask for it too
 Click a section's title to collapse or expand it: the window remembers them (`[Info] Collapsed` in
 the settings).
 
+## Portals
+
+Desk is the backend of two xdg-desktop-portal interfaces (`data/cz-desk.portal`, chosen in
+`cuarzo-portals.conf`):
+
+- **FileChooser:** apps' Open and Save dialogs.
+- **Wallpaper:** apps' "Set as Wallpaper" (`SetWallpaperURI`). Local pictures (`file://`) become
+  the desktop picture. With `show-preview`, a dialog over the app's window shows the picture and
+  asks first. Only the desktop has a picture: `set-on=lockscreen` fails.
+
 ## Settings
 
 Settings are stored in `$XDG_CONFIG_HOME/cz-desk/desk.conf` (`~/.config/cz-desk/desk.conf` by

@@ -27,6 +27,7 @@ class FolderWindow;
 class InfoWindow;
 class FolderScanner;
 class FileChooserPortal;
+class WallpaperPortal;
 /// Where something was opened from on the desktop: an icon's rect, in global coordinates.
 struct IconOrigin
 {
@@ -137,6 +138,10 @@ public:
 
     /// Emitted after the favorites change (see placeFavorites()).
     CZSignal<> onFavoritesChanged;
+
+    /// The local file of a URI (file:///home/user/My%20File → /home/user/My File, a plain path as
+    /// is), empty if it isn't one.
+    static std::filesystem::path PathFromURI(const std::string &uri) noexcept;
 
     /// "file://..." lines (text/uri-list) for @p files, percent-encoded.
     static std::string URIList(const std::vector<std::filesystem::path> &files) noexcept;
@@ -370,6 +375,7 @@ private:
     std::unique_ptr<CZTimer> m_menuTimer;
     std::shared_ptr<CZBus> m_bus;
     std::unique_ptr<FileChooserPortal> m_fileChooser; // Apps' Open and Save dialogs (xdg-desktop-portal)
+    std::unique_ptr<WallpaperPortal> m_wallpaper;     // Apps' "Set as Wallpaper" (xdg-desktop-portal)
 };
 
 Desk *GetDesk() noexcept;

@@ -225,6 +225,10 @@ public:
     } content { this };
 
 protected:
+    /// A key of the name being edited (see renameSelection()): typed in it, or the Enter/Escape that
+    /// just closed it (the press reaches the window after the field). Not for the window's shortcuts.
+    bool renameOwnsKey(const CZKeyboardKeyEvent &e) noexcept;
+
     /// Whether the file read @p entry is shown (Mode::Picker only: e.g. a file chooser's filters).
     virtual bool showsEntry(const DeskEntry &entry) const noexcept { (void)entry; return true; }
 
@@ -463,8 +467,9 @@ private:
     SkIPoint m_grabInIcon {}; // Pointer position within the grabbed icon (at the stack's size)
     std::string m_dropTargetKey; // Folder/disk highlighted as the drop target
 
-    // A rename ended with Enter: that same key press doesn't open the file
-    UInt64 m_renameSubmitMs { 0 };
+    // A rename ended with Enter or Escape: that same key press isn't a shortcut (see renameOwnsKey())
+    UInt64 m_renameClosedMs { 0 };
+    UInt32 m_renameClosedKey { 0 };
 
     // Clicking the name of the only file selected renames it, unless a double click follows
     std::string m_pressRenameKey, m_renameCandidate;

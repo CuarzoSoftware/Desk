@@ -564,8 +564,9 @@ void FilePicker::finish(std::optional<std::vector<fs::path>> files) noexcept
 
 void FilePicker::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
 {
-    // Typing a name or a search: the keys are the field's (Enter and Escape are handled by them)
-    if (typing())
+    // Typing a name, a search or a file's new name: the keys are the field's (Enter and Escape are
+    // handled by them, not Open and Cancel)
+    if (typing() || renameOwnsKey(e))
     {
         MToplevel::keyboardKeyEvent(e);
         return;

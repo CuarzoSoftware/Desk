@@ -679,15 +679,9 @@ void FolderWindow::showMatches(std::vector<DeskEntry> &&matches, bool finished) 
 {
     menusChanged();
 
-    // The first ones: replace the files shown before, from the top
-    if (m_stale)
-    {
-        m_stale = false;
-        m_staleTimer.stop();
-        m_entries.clear();
-        m_indexByKey.clear();
-        view().setOffset(0.f, 0.f);
-    }
+    // The first ones: replace the files shown before, from the top (the view emptied before it
+    // scrolls: scrolling binds the cells in view, which would index the cleared files)
+    clearStale();
 
     m_entries.insert(m_entries.end(), std::make_move_iterator(matches.begin()), std::make_move_iterator(matches.end()));
     sortEntries();

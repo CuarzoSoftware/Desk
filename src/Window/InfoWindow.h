@@ -27,7 +27,7 @@
 #include <vector>
 
 /**
- * @brief The info of a file, folder or disk in a small window, like Finder's Get Info (⌘I).
+ * @brief The info of a file, folder or disk in a small window, like Finder's Get Info (⌃I).
  *
  * Its background is what's behind it, blurred (vibrancy, the Popover material).
  *
@@ -49,7 +49,7 @@
  *
  * It opens as wide as Finder's and as tall as its content, and grows or shrinks with the sections
  * shown. The user can resize it: the values wrap at its width, and the sections scroll when it's
- * shorter than them. The values can be selected and copied. Read again whenever it's activated; ⌘W closes it.
+ * shorter than them. The values can be selected and copied. Read again whenever it's activated; ⌃W closes it.
  */
 class InfoWindow final : public MToplevel
 {

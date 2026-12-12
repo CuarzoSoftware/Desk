@@ -2153,7 +2153,7 @@ void FolderWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
     auto *desk { GetDesk() };
     const bool ctrl { CtrlHeld() }, shift { ShiftHeld() }, alt { AltHeld() };
 
-    // A file chooser: nothing that changes files (besides new folders, ⇧⌘N) or opens other windows
+    // A file chooser: nothing that changes files (besides new folders, ⌃⇧N) or opens other windows
     if (picker() && !(ctrl && shift))
         switch (e.code)
         {

@@ -44,14 +44,14 @@ Folders and disks opened from the desktop, the dock's Desk tile or the Go menu o
 - Double click a folder to open it in the same window (Ctrl+double click: a new window). Other files
   open with their default apps. Back and forward go through the folders shown before.
 - Right click for Open, Open With, Set Desktop Picture, Move to Trash, New Folder or Show Hidden Files.
-- The **search field** at the toolbar's right (⌘F, or **File > Find**) finds the files whose names
+- The **search field** at the toolbar's right (⌃F, or **File > Find**) finds the files whose names
   contain what you type, in the folder and all its subfolders. Matches appear as they're found,
   closest folders first, and work like any other file (open, drag, rename, trash). Clear the field
   or press Escape to see the folder again. Going to another folder ends the search.
-- Keyboard (⌘ = Ctrl): arrows select, Enter or ⌘↓ opens, ⌘↑ or Backspace goes to the enclosing
-  folder, ⌘[ / ⌘] (or Alt+←/→) go back and forward, ⌘A selects all, Delete or ⌘⌫ moves to the trash,
-  ⇧⌘N creates a folder, ⌘H shows hidden files, ⌘N opens another window, ⌘W closes it. ⇧⌘H, ⇧⌘D,
-  ⇧⌘O, ⇧⌘L and ⇧⌘C go to Home, Desktop, Documents, Downloads and the system disk.
+- Keyboard (⌃ = Ctrl): arrows select, Enter or ⌃↓ opens, ⌃↑ or Backspace goes to the enclosing
+  folder, ⌃[ / ⌃] (or Alt+←/→) go back and forward, ⌃A selects all, Delete or ⌃⌫ moves to the trash,
+  ⌃⇧N creates a folder, ⌃H shows hidden files, ⌃N opens another window, ⌃W closes it. ⌃⇧H, ⌃⇧D,
+  ⌃⇧O, ⌃⇧L and ⌃⇧C go to Home, Desktop, Documents, Downloads and the system disk.
 - The **Trash** (the dock's trash tile, or **Go > Trash**) is shown in a window too. Its **Empty**
   button deletes everything in it for good, after asking.
 - The window follows the folder's changes. If the folder goes away (deleted, its disk ejected), it
@@ -59,7 +59,7 @@ Folders and disks opened from the desktop, the dock's Desk tile or the Go menu o
 
 ## Get Info
 
-⌘I (Ctrl+I), **File > Get Info** or the right click menu shows the info of the selected files,
+⌃I (Ctrl+I), **File > Get Info** or the right click menu shows the info of the selected files,
 folders or disks, each in its own window, like Finder's. With nothing selected it's the folder
 shown (or the desktop folder). Other apps can ask for it too
 (`org.freedesktop.FileManager1.ShowItemProperties`).

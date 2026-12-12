@@ -740,7 +740,7 @@ void Background::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
         clearSelection();
         break;
     default:
-        // The menu bar's shortcuts (⌘ = Ctrl).
+        // The menu bar's shortcuts (⌃ = Ctrl).
         if (CtrlHeld())
             GetDesk()->shortcut(e.code, ShiftHeld());
         break;

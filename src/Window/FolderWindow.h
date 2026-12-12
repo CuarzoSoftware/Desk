@@ -53,12 +53,12 @@ class FileSearch;
  * In the list, Shift+click selects the rows from the last one clicked to it, Ctrl+click adds or
  * removes a row. (In the icon view both add or remove an icon, like the desktop.)
  *
- * Keyboard (⌘ = Ctrl): arrows move the selection, Enter or ⌘↓ opens it, ⌘↑ / Backspace goes to the
- * enclosing folder, ⌘[ ⌘] / Alt+←→ go back and forward, ⌘A selects all, Delete or ⌘⌫ moves to the
- * trash, ⇧⌘N creates a folder, ⌘H shows hidden files, ⌘F searches, ⌘N opens another window and ⌘W
+ * Keyboard (⌃ = Ctrl): arrows move the selection, Enter or ⌃↓ opens it, ⌃↑ / Backspace goes to the
+ * enclosing folder, ⌃[ ⌃] / Alt+←→ go back and forward, ⌃A selects all, Delete or ⌃⌫ moves to the
+ * trash, ⌃⇧N creates a folder, ⌃H shows hidden files, ⌃F searches, ⌃N opens another window and ⌃W
  * closes it.
- * ⌘I shows the info of the selected files (of the folder, if there are none: see InfoWindow).
- * ⇧⌘H, ⇧⌘D, ⇧⌘O, ⇧⌘L and ⇧⌘C go to Home, Desktop, Documents, Downloads and the system disk.
+ * ⌃I shows the info of the selected files (of the folder, if there are none: see InfoWindow).
+ * ⌃⇧H, ⌃⇧D, ⌃⇧O, ⌃⇧L and ⌃⇧C go to Home, Desktop, Documents, Downloads and the system disk.
  *
  * A file is renamed in place (see RenameField, in both views) with F2, the context menu's Rename,
  * or clicking the name of the only file selected (slowly: not a double click).
@@ -81,7 +81,7 @@ class FileSearch;
  * remembered). Both only create the cells in view, so folders with thousands of files scroll as
  * smoothly as small ones. Clicking a column title of the list sorts by it (again: reversed).
  *
- * The search field (⌘F, at the toolbar's right) finds the files of the folder and its subfolders
+ * The search field (⌃F, at the toolbar's right) finds the files of the folder and its subfolders
  * whose names contain what's typed (see FileSearch): they replace the folder's files as they're
  * found, in either view, sorted like them, and act like them (opened, dragged, renamed, trashed...).
  * Clearing the field (or Escape in it) shows the folder again; going to another folder ends the
@@ -185,7 +185,7 @@ public:
     const std::string &searchQuery() const noexcept { return m_searchQuery; }
     bool searching() const noexcept { return !m_searchQuery.empty(); }
 
-    /// Gives the keyboard to the search field (⌘F).
+    /// Gives the keyboard to the search field (⌃F).
     void focusSearch() noexcept;
 
     /// Shows the hidden files (starting with ".") too.
@@ -235,7 +235,7 @@ protected:
     /// showsEntry() changed: the files already read are shown again (Mode::Picker only).
     void refilter() noexcept;
 
-    /// Whether several files can be selected at once (Ctrl/Shift clicks, the rubber band, ⌘A).
+    /// Whether several files can be selected at once (Ctrl/Shift clicks, the rubber band, ⌃A).
     virtual bool allowsMultipleSelection() const noexcept { return true; }
 
     /// The selection, the folder or the files shown are about to change (they may not have yet).

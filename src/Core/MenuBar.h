@@ -22,7 +22,7 @@
  * - **View**: Sort By (Name, Kind, Size, Custom), Clean Up, icon size, desktop picture options
  * - **Go**: the user folders, Computer and Trash
  *
- * The shortcuts (⌘ = Ctrl) also work from the keyboard while the desktop has focus (shortcut()).
+ * The shortcuts (⌃ = Ctrl) also work from the keyboard while the desktop has focus (shortcut()).
  */
 class MenuBar final : public CZObject
 {

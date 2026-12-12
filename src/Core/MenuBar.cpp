@@ -32,12 +32,12 @@ MenuBar::MenuBar() noexcept
     /* File */
 
     m_file = addMenu(m_topbar.get(), "File");
-    addAction(m_file.get(), "New Window", "⌘N", [desk]{ desk->openFolder(desk->xdgkit->homeDir(), true); });
+    addAction(m_file.get(), "New Window", "⌃N", [desk]{ desk->openFolder(desk->xdgkit->homeDir(), true); });
     m_shortcuts.push_back({ KEY_N, false, nullptr, [desk]{ desk->openFolder(desk->xdgkit->homeDir(), true); } });
-    addAction(m_file.get(), "New Folder", "⇧⌘N", [desk]{ if (auto *bg { desk->iconsBackground() }) bg->newFolder(); });
+    addAction(m_file.get(), "New Folder", "⌃⇧N", [desk]{ if (auto *bg { desk->iconsBackground() }) bg->newFolder(); });
     m_shortcuts.push_back({ KEY_N, true, nullptr, [desk]{ if (auto *bg { desk->iconsBackground() }) bg->newFolder(); } });
     addDivider(m_file.get());
-    m_open = addAction(m_file.get(), "Open", "⌘O", [desk]{ if (auto *bg { desk->iconsBackground() }) bg->openSelection(); });
+    m_open = addAction(m_file.get(), "Open", "⌃O", [desk]{ if (auto *bg { desk->iconsBackground() }) bg->openSelection(); });
     m_shortcuts.push_back({ KEY_O, false, m_open, [desk]{ if (auto *bg { desk->iconsBackground() }) bg->openSelection(); } });
     m_openWith = addMenu(m_file.get(), "Open With");
     addDivider(m_file.get());
@@ -51,17 +51,17 @@ MenuBar::MenuBar() noexcept
         else
             desk->showInfo(desk->desktopDir());
     };
-    addAction(m_file.get(), "Get Info", "⌘I", info);
+    addAction(m_file.get(), "Get Info", "⌃I", info);
     m_shortcuts.push_back({ KEY_I, false, nullptr, info });
     addDivider(m_file.get());
-    m_trash = addAction(m_file.get(), "Move to Trash", "⌘⌫", [desk]{ if (auto *bg { desk->iconsBackground() }) bg->trashSelection(); });
+    m_trash = addAction(m_file.get(), "Move to Trash", "⌃⌫", [desk]{ if (auto *bg { desk->iconsBackground() }) bg->trashSelection(); });
     m_shortcuts.push_back({ KEY_BACKSPACE, false, m_trash, [desk]{ if (auto *bg { desk->iconsBackground() }) bg->trashSelection(); } });
     const auto eject = [desk]{
         if (auto *bg { desk->iconsBackground() })
             for (const DeskEntry *e : bg->selectedEntries())
                 desk->eject(*e);
     };
-    m_eject = addAction(m_file.get(), "Eject", "⌘E", eject);
+    m_eject = addAction(m_file.get(), "Eject", "⌃E", eject);
     m_shortcuts.push_back({ KEY_E, false, m_eject, eject });
     addDivider(m_file.get());
     m_setPicture = addAction(m_file.get(), "Set Desktop Picture", "", [desk]{
@@ -73,19 +73,19 @@ MenuBar::MenuBar() noexcept
     /* Edit (files: see Desk::copyFiles()) */
 
     m_edit = addMenu(m_topbar.get(), "Edit");
-    addAction(m_edit.get(), "Undo", "⌘Z", nullptr, false);
-    addAction(m_edit.get(), "Redo", "⇧⌘Z", nullptr, false);
+    addAction(m_edit.get(), "Undo", "⌃Z", nullptr, false);
+    addAction(m_edit.get(), "Redo", "⌃⇧Z", nullptr, false);
     addDivider(m_edit.get());
     const auto cut = [desk]{ if (auto *bg { desk->iconsBackground() }) bg->copySelection(true); };
     const auto copy = [desk]{ if (auto *bg { desk->iconsBackground() }) bg->copySelection(false); };
     const auto paste = [desk]{ desk->pasteInto(desk->desktopDir()); };
-    m_cut = addAction(m_edit.get(), "Cut", "⌘X", cut);
+    m_cut = addAction(m_edit.get(), "Cut", "⌃X", cut);
     m_shortcuts.push_back({ KEY_X, false, m_cut, cut });
-    m_copy = addAction(m_edit.get(), "Copy", "⌘C", copy);
+    m_copy = addAction(m_edit.get(), "Copy", "⌃C", copy);
     m_shortcuts.push_back({ KEY_C, false, m_copy, copy });
-    m_paste = addAction(m_edit.get(), "Paste", "⌘V", paste);
+    m_paste = addAction(m_edit.get(), "Paste", "⌃V", paste);
     m_shortcuts.push_back({ KEY_V, false, nullptr, paste }); // The clipboard may have changed since update()
-    auto selectAll { addAction(m_edit.get(), "Select All", "⌘A", [desk]{ if (auto *bg { desk->iconsBackground() }) bg->selectAll(); }) };
+    auto selectAll { addAction(m_edit.get(), "Select All", "⌃A", [desk]{ if (auto *bg { desk->iconsBackground() }) bg->selectAll(); }) };
     m_shortcuts.push_back({ KEY_A, false, selectAll, [desk]{ if (auto *bg { desk->iconsBackground() }) bg->selectAll(); } });
 
     /* View */
@@ -106,10 +106,10 @@ MenuBar::MenuBar() noexcept
     for (const Int32 size : DESK_ICON_SIZES)
         m_sizeToggles.emplace_back(addToggle(sizeMenu.get(), std::to_string(size) + " pt", [desk, size]{ desk->setIconSize(size); }), size);
 
-    m_larger = addAction(m_view.get(), "Larger Icons", "⌘+", [desk]{ desk->setIconSize(desk->largerIconSize()); });
+    m_larger = addAction(m_view.get(), "Larger Icons", "⌃+", [desk]{ desk->setIconSize(desk->largerIconSize()); });
     m_shortcuts.push_back({ KEY_EQUAL, false, m_larger, [desk]{ desk->setIconSize(desk->largerIconSize()); } });
     m_shortcuts.push_back({ KEY_KPPLUS, false, m_larger, [desk]{ desk->setIconSize(desk->largerIconSize()); } });
-    m_smaller = addAction(m_view.get(), "Smaller Icons", "⌘−", [desk]{ desk->setIconSize(desk->smallerIconSize()); });
+    m_smaller = addAction(m_view.get(), "Smaller Icons", "⌃−", [desk]{ desk->setIconSize(desk->smallerIconSize()); });
     m_shortcuts.push_back({ KEY_MINUS, false, m_smaller, [desk]{ desk->setIconSize(desk->smallerIconSize()); } });
     m_shortcuts.push_back({ KEY_KPMINUS, false, m_smaller, [desk]{ desk->setIconSize(desk->smallerIconSize()); } });
     addDivider(m_view.get());
@@ -122,11 +122,11 @@ MenuBar::MenuBar() noexcept
 
     m_go = addMenu(m_topbar.get(), "Go");
     const fs::path home { desk->xdgkit->homeDir() };
-    addGoItem("Documents", "⇧⌘O", desk->userDir("DOCUMENTS", "Documents"));
-    addGoItem("Desktop", "⇧⌘D", desk->desktopDir());
-    addGoItem("Downloads", "⇧⌘L", desk->userDir("DOWNLOAD", "Downloads"));
-    addGoItem("Home", "⇧⌘H", home);
-    addGoItem("Computer", "⇧⌘C", "/");
+    addGoItem("Documents", "⌃⇧O", desk->userDir("DOCUMENTS", "Documents"));
+    addGoItem("Desktop", "⌃⇧D", desk->desktopDir());
+    addGoItem("Downloads", "⌃⇧L", desk->userDir("DOWNLOAD", "Downloads"));
+    addGoItem("Home", "⌃⇧H", home);
+    addGoItem("Computer", "⌃⇧C", "/");
     addDivider(m_go.get());
     addGoItem("Pictures", "", desk->userDir("PICTURES", "Pictures"));
     addGoItem("Music", "", desk->userDir("MUSIC", "Music"));
@@ -195,7 +195,7 @@ void MenuBar::addGoItem(const std::string &title, const std::string &shortcut, c
     const auto go = [path]{ GetDesk()->openFolder(path); };
     auto item { addAction(m_go.get(), title, shortcut, go) };
 
-    // "⇧⌘X" → Ctrl+Shift+X
+    // "⌃⇧X" → Ctrl+Shift+X
     if (!shortcut.empty())
     {
         static const std::pair<char, UInt32> keys[] { { 'O', KEY_O }, { 'D', KEY_D }, { 'L', KEY_L }, { 'H', KEY_H }, { 'C', KEY_C } };

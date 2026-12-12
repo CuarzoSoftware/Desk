@@ -29,37 +29,37 @@ WindowMenuBar::WindowMenuBar(FolderWindow &window) noexcept : m_window(window)
     /* File */
 
     auto file { addMenu(m_topbar.get(), "File") };
-    addAction(file.get(), "New Window", "⌘N", [w]{ GetDesk()->openFolder(w->folder(), true); });
-    addAction(file.get(), "New Folder", "⇧⌘N", [w]{ w->newFolder(); });
+    addAction(file.get(), "New Window", "⌃N", [w]{ GetDesk()->openFolder(w->folder(), true); });
+    addAction(file.get(), "New Folder", "⌃⇧N", [w]{ w->newFolder(); });
     addDivider(file.get());
-    m_open = addAction(file.get(), "Open", "⌘O", [w]{ w->openSelection(); });
+    m_open = addAction(file.get(), "Open", "⌃O", [w]{ w->openSelection(); });
     m_openNewWindow = addAction(file.get(), "Open in New Window", "", [w]{ w->openSelection(true); });
     addDivider(file.get());
-    addAction(file.get(), "Get Info", "⌘I", [w]{ w->infoSelection(); }); // Nothing selected: the folder's
+    addAction(file.get(), "Get Info", "⌃I", [w]{ w->infoSelection(); }); // Nothing selected: the folder's
     addDivider(file.get());
-    addAction(file.get(), "Find", "⌘F", [w]{ w->focusSearch(); });
+    addAction(file.get(), "Find", "⌃F", [w]{ w->focusSearch(); });
     addDivider(file.get());
     m_rename = addAction(file.get(), "Rename", "F2", [w]{ w->renameSelection(); });
-    m_trash = addAction(file.get(), "Move to Trash", "⌘⌫", [w]{ w->trashSelection(); });
+    m_trash = addAction(file.get(), "Move to Trash", "⌃⌫", [w]{ w->trashSelection(); });
     addDivider(file.get());
-    addAction(file.get(), "Close Window", "⌘W", [w]{ w->setMapped(false); }); // Destroyed by Desk
+    addAction(file.get(), "Close Window", "⌃W", [w]{ w->setMapped(false); }); // Destroyed by Desk
 
     /* Edit (files: see Desk::copyFiles()) */
 
     auto edit { addMenu(m_topbar.get(), "Edit") };
-    addAction(edit.get(), "Undo", "⌘Z", nullptr, false);
-    addAction(edit.get(), "Redo", "⇧⌘Z", nullptr, false);
+    addAction(edit.get(), "Undo", "⌃Z", nullptr, false);
+    addAction(edit.get(), "Redo", "⌃⇧Z", nullptr, false);
     addDivider(edit.get());
-    m_cut = addAction(edit.get(), "Cut", "⌘X", [w]{ w->copySelection(true); });
-    m_copy = addAction(edit.get(), "Copy", "⌘C", [w]{ w->copySelection(false); });
-    m_paste = addAction(edit.get(), "Paste", "⌘V", [w]{ w->paste(); });
-    addAction(edit.get(), "Select All", "⌘A", [w]{ w->selectAll(); });
+    m_cut = addAction(edit.get(), "Cut", "⌃X", [w]{ w->copySelection(true); });
+    m_copy = addAction(edit.get(), "Copy", "⌃C", [w]{ w->copySelection(false); });
+    m_paste = addAction(edit.get(), "Paste", "⌃V", [w]{ w->paste(); });
+    addAction(edit.get(), "Select All", "⌃A", [w]{ w->selectAll(); });
 
     /* View */
 
     auto view { addMenu(m_topbar.get(), "View") };
-    m_icons = addToggle(view.get(), "as Icons", "⌘1", [w]{ w->setListView(false); });
-    m_list = addToggle(view.get(), "as List", "⌘2", [w]{ w->setListView(true); });
+    m_icons = addToggle(view.get(), "as Icons", "⌃1", [w]{ w->setListView(false); });
+    m_list = addToggle(view.get(), "as List", "⌃2", [w]{ w->setListView(true); });
     addDivider(view.get());
     auto sort { addMenu(view.get(), "Sort By") };
     using Column = FolderWindow::SortColumn;
@@ -72,22 +72,22 @@ WindowMenuBar::WindowMenuBar(FolderWindow &window) noexcept : m_window(window)
         }), int(column));
 
     addDivider(view.get());
-    m_hidden = addToggle(view.get(), "Show Hidden Files", "⌘H", [w]{ w->setShowsHidden(!w->showsHidden()); });
+    m_hidden = addToggle(view.get(), "Show Hidden Files", "⌃H", [w]{ w->setShowsHidden(!w->showsHidden()); });
 
     /* Go */
 
     auto go { addMenu(m_topbar.get(), "Go") };
-    m_back = addAction(go.get(), "Back", "⌘[", [w]{ w->goBack(); });
-    m_forward = addAction(go.get(), "Forward", "⌘]", [w]{ w->goForward(); });
-    m_up = addAction(go.get(), "Enclosing Folder", "⌘↑", [w]{ w->goUp(); });
+    m_back = addAction(go.get(), "Back", "⌃[", [w]{ w->goBack(); });
+    m_forward = addAction(go.get(), "Forward", "⌃]", [w]{ w->goForward(); });
+    m_up = addAction(go.get(), "Enclosing Folder", "⌃↑", [w]{ w->goUp(); });
     addDivider(go.get());
 
     for (const auto &[title, shortcut, dir] : {
-            std::tuple { "Documents", "⇧⌘O", desk->userDir("DOCUMENTS", "Documents") },
-            std::tuple { "Desktop", "⇧⌘D", desk->desktopDir() },
-            std::tuple { "Downloads", "⇧⌘L", desk->userDir("DOWNLOAD", "Downloads") },
-            std::tuple { "Home", "⇧⌘H", fs::path(desk->xdgkit->homeDir()) },
-            std::tuple { "Computer", "⇧⌘C", fs::path("/") } })
+            std::tuple { "Documents", "⌃⇧O", desk->userDir("DOCUMENTS", "Documents") },
+            std::tuple { "Desktop", "⌃⇧D", desk->desktopDir() },
+            std::tuple { "Downloads", "⌃⇧L", desk->userDir("DOWNLOAD", "Downloads") },
+            std::tuple { "Home", "⌃⇧H", fs::path(desk->xdgkit->homeDir()) },
+            std::tuple { "Computer", "⌃⇧C", fs::path("/") } })
         addAction(go.get(), title, shortcut, [w, dir]{ w->go(dir); });
 
     addDivider(go.get());

@@ -65,18 +65,28 @@ public:
     /// The shadow border of shadowedIcon(), as a fraction of the icon size.
     static float ShadowMargin(const ABShadow &shadow) noexcept { return shadow.radius; }
 
-    /// Whether pictures of this type get a thumbnail instead of an icon.
+    /// Whether pictures of this type get a thumbnail instead of an icon (decoded here).
     static bool HasThumbnail(const std::string &mimeType) noexcept;
 
     /**
-     * @brief The thumbnail of a picture, fitting @p maxSize pixels.
+     * @brief Whether files of this type get a preview instead of an icon: pictures (see
+     *        HasThumbnail()), and videos if a thumbnailer for them is installed (their first frames,
+     *        see Thumbnails).
+     */
+    static bool HasPreview(const std::string &mimeType) noexcept;
+
+    /**
+     * @brief The thumbnail of a picture (or another file with a preview, see HasPreview(): pass
+     *        its @p mimeType), fitting @p maxSize pixels.
      *
      * Returns nullptr while it isn't ready: it's then queued and decoded in the background of the
      * event loop (one per iteration), and onThumbnailReady is emitted with its path. The latest
      * requests are decoded first (e.g. what scrolled into view). Each request counts until
-     * cancelThumbnail(): a picture nobody waits for anymore isn't decoded.
+     * cancelThumbnail(): a picture nobody waits for anymore isn't decoded. Videos' thumbnails come
+     * from the shared thumbnail cache, else their thumbnailer makes them (in another process, a
+     * couple at a time, see Thumbnails).
      */
-    std::shared_ptr<RImage> thumbnail(const std::filesystem::path &path, Int32 maxSize) noexcept;
+    std::shared_ptr<RImage> thumbnail(const std::filesystem::path &path, Int32 maxSize, const std::string &mimeType = {}) noexcept;
 
     /// A request of thumbnail() not needed anymore (e.g. its cell scrolled out of view and shows
     /// another file). Decoded anyway if others still wait for it.
@@ -123,7 +133,12 @@ private:
         std::filesystem::path path;
         Int32 maxSize;
         UInt32 waiting; // Requests not cancelled (see cancelThumbnail())
+        std::string mimeType;
     };
+
+    // Made by a thumbnailer: the result is read (and onThumbnailReady emitted) once it's done
+    void thumbnailMade(const std::filesystem::path &path, Int32 maxSize, const std::filesystem::path &thumbnail) noexcept;
+    std::unordered_map<std::string, Int32> m_making; // By path: the size asked for
     std::deque<ThumbnailRequest> m_thumbnailQueue; // The latest at the back (decoded first)
     std::unique_ptr<CZTimer> m_thumbnailTimer; // Created by init() (timers need the CZCore)
 

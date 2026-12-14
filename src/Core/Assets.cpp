@@ -1,6 +1,7 @@
 #include <Core/Assets.h>
 #include <Core/Desk.h>
 #include <Core/Log.h>
+#include <Core/Thumbnails.h>
 #include <CZ/Ream/RCore.h>
 #include <CZ/Ream/RDevice.h>
 #include <CZ/Ream/RImage.h>
@@ -231,6 +232,11 @@ bool Assets::HasThumbnail(const std::string &mimeType) noexcept
     return types.contains(mimeType);
 }
 
+bool Assets::HasPreview(const std::string &mimeType) noexcept
+{
+    return HasThumbnail(mimeType) || (mimeType.starts_with("video/") && Thumbnails::CanMake(mimeType));
+}
+
 std::shared_ptr<RImage> Assets::decode(const fs::path &path, const std::function<SkISize(SkISize)> &sizeFor) noexcept
 {
     if (m_format.format() == 0)
@@ -308,7 +314,7 @@ std::shared_ptr<RImage> Assets::decode(const fs::path &path, const std::function
     return RImage::MakeFromPixels(info, m_format);
 }
 
-std::shared_ptr<RImage> Assets::thumbnail(const fs::path &path, Int32 maxSize) noexcept
+std::shared_ptr<RImage> Assets::thumbnail(const fs::path &path, Int32 maxSize, const std::string &mimeType) noexcept
 {
     std::error_code ec;
     const auto mtime { fs::last_write_time(path, ec) };
@@ -318,7 +324,7 @@ std::shared_ptr<RImage> Assets::thumbnail(const fs::path &path, Int32 maxSize) n
 
     // Requested again: it moves to the back (decoded first), one more waiting for it
     const auto it { std::find_if(m_thumbnailQueue.begin(), m_thumbnailQueue.end(), [&](const auto &q){ return q.path == path; }) };
-    ThumbnailRequest request { path, maxSize, 1 };
+    ThumbnailRequest request { path, maxSize, 1, mimeType };
 
     if (it != m_thumbnailQueue.end())
     {
@@ -343,15 +349,48 @@ void Assets::cancelThumbnail(const fs::path &path) noexcept
         m_thumbnailQueue.erase(it);
 }
 
+static std::function<SkISize(SkISize)> Fit(Int32 maxSize) noexcept
+{
+    return [maxSize](SkISize src) {
+        const float s { std::min(1.f, float(maxSize) / float(std::max(src.width(), src.height()))) };
+        return SkISize::Make(std::max(1, Int32(std::lround(src.width() * s))), std::max(1, Int32(std::lround(src.height() * s))));
+    };
+}
+
+// Thumbnailers running at once (each decodes a video: they're heavy)
+static constexpr int MaxThumbnailers { 2 };
+
 void Assets::processThumbnailQueue() noexcept
 {
     if (m_thumbnailQueue.empty())
         return;
 
-    // The latest request first (what's in view now)
-    const fs::path path { m_thumbnailQueue.back().path };
-    const Int32 maxSize { m_thumbnailQueue.back().maxSize };
-    m_thumbnailQueue.pop_back();
+    // The latest request first (what's in view now): a video that has to wait for a thumbnailer
+    // lets older ones go first
+    auto it { m_thumbnailQueue.end() };
+
+    for (auto q { m_thumbnailQueue.rbegin() }; q != m_thumbnailQueue.rend(); q++)
+    {
+        const bool made { !q->mimeType.empty() && !HasThumbnail(q->mimeType) };
+
+        if (made && m_making.contains(q->path.string()))
+            continue; // Shown once made (see thumbnailMade())
+
+        if (made && Thumbnails::Running() >= MaxThumbnailers && !Thumbnails::Cached(q->path, q->maxSize))
+            continue;
+
+        it = std::prev(q.base());
+        break;
+    }
+
+    // Waiting for thumbnailers (processed again once one is done)
+    if (it == m_thumbnailQueue.end())
+        return;
+
+    const fs::path path { it->path };
+    const Int32 maxSize { it->maxSize };
+    const std::string mimeType { it->mimeType };
+    m_thumbnailQueue.erase(it);
 
     std::error_code ec;
     Thumbnail &thumb { m_thumbnails[path.string()] };
@@ -359,13 +398,29 @@ void Assets::processThumbnailQueue() noexcept
     thumb.maxSize = maxSize;
     thumb.image.reset();
 
-    const auto bytes { fs::file_size(path, ec) };
+    if (!mimeType.empty() && !HasThumbnail(mimeType))
+    {
+        // The shared cache's, else its thumbnailer makes it
+        if (const auto cached { Thumbnails::Cached(path, maxSize) })
+            thumb.image = decode(*cached, Fit(maxSize));
+        else if (Thumbnails::Make(path, mimeType, maxSize, [this, path, maxSize](const fs::path &made){ thumbnailMade(path, maxSize, made); }))
+        {
+            m_making[path.string()] = maxSize;
+            m_thumbnails.erase(path.string()); // Not known until made
 
-    if (!ec && bytes <= UInt64(DESK_THUMBNAIL_MAX_MB) * 1024 * 1024)
-        thumb.image = decode(path, [maxSize](SkISize src) {
-            const float s { std::min(1.f, float(maxSize) / float(std::max(src.width(), src.height()))) };
-            return SkISize::Make(std::max(1, Int32(std::lround(src.width() * s))), std::max(1, Int32(std::lround(src.height() * s))));
-        });
+            if (!m_thumbnailQueue.empty())
+                m_thumbnailTimer->start(0);
+
+            return;
+        }
+    }
+    else
+    {
+        const auto bytes { fs::file_size(path, ec) };
+
+        if (!ec && bytes <= UInt64(DESK_THUMBNAIL_MAX_MB) * 1024 * 1024)
+            thumb.image = decode(path, Fit(maxSize));
+    }
 
     thumb.failed = !thumb.image;
 
@@ -373,6 +428,26 @@ void Assets::processThumbnailQueue() noexcept
     onThumbnailReady.notify(path);
 
     if (!m_thumbnailQueue.empty())
+        m_thumbnailTimer->start(0);
+}
+
+void Assets::thumbnailMade(const fs::path &path, Int32 maxSize, const fs::path &made) noexcept
+{
+    m_making.erase(path.string());
+
+    std::error_code ec;
+    Thumbnail &thumb { m_thumbnails[path.string()] };
+    thumb.mtime = fs::last_write_time(path, ec);
+    thumb.maxSize = maxSize;
+    thumb.image = made.empty() ? nullptr : decode(made, Fit(maxSize));
+    thumb.failed = !thumb.image; // Kept: the item shows its icon and doesn't retry
+
+    // Asked for again while it was being made (unless bigger)
+    std::erase_if(m_thumbnailQueue, [&](const auto &q){ return q.path == path && q.maxSize <= maxSize; });
+    onThumbnailReady.notify(path);
+
+    // Videos waiting for a thumbnailer
+    if (!m_thumbnailQueue.empty() && m_thumbnailTimer)
         m_thumbnailTimer->start(0);
 }
 

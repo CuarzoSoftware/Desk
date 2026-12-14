@@ -106,10 +106,10 @@ void DeskItem::updateImage() noexcept
             return;
         }
 
-    if (m_entry.kind == DeskEntry::Kind::File && !m_entry.launcher && Assets::HasThumbnail(m_entry.mimeType))
+    if (m_entry.kind == DeskEntry::Kind::File && !m_entry.launcher && Assets::HasPreview(m_entry.mimeType))
     {
         // Thumbnails are loaded at 2x so they stay sharp on HiDPI screens.
-        if (auto thumb { assets.thumbnail(m_entry.path, m_iconSize * 2) })
+        if (auto thumb { assets.thumbnail(m_entry.path, m_iconSize * 2, m_entry.mimeType) })
         {
             icon.setImage(thumb);
             return;

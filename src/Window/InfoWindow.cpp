@@ -517,7 +517,7 @@ void InfoWindow::updateImages() noexcept
     auto &assets { GetDesk()->assets };
     std::shared_ptr<RImage> thumbnail;
 
-    if (m_entry.kind == DeskEntry::Kind::File && !m_entry.launcher && Assets::HasThumbnail(m_entry.mimeType))
+    if (m_entry.kind == DeskEntry::Kind::File && !m_entry.launcher && Assets::HasPreview(m_entry.mimeType))
     {
         // Another file now (renamed): the previous one isn't needed
         if (!m_waitingThumbnail.empty() && m_waitingThumbnail != m_entry.path)
@@ -527,7 +527,7 @@ void InfoWindow::updateImages() noexcept
         }
 
         // Big enough for the preview on HiDPI screens. Not ready: shown once decoded (see the constructor)
-        if (m_waitingThumbnail.empty() && !(thumbnail = assets.thumbnail(m_entry.path, PreviewSize * 2)))
+        if (m_waitingThumbnail.empty() && !(thumbnail = assets.thumbnail(m_entry.path, PreviewSize * 2, m_entry.mimeType)))
             m_waitingThumbnail = m_entry.path;
     }
 

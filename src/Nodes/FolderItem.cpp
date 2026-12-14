@@ -113,7 +113,7 @@ void FolderItem::updateImage() noexcept
 {
     auto &assets { GetDesk()->assets };
 
-    if (m_entry.kind == DeskEntry::Kind::File && !m_entry.launcher && Assets::HasThumbnail(m_entry.mimeType))
+    if (m_entry.kind == DeskEntry::Kind::File && !m_entry.launcher && Assets::HasPreview(m_entry.mimeType))
     {
         // Already waiting for it (e.g. updated with the same file)
         if (m_waitingThumbnail == m_entry.path)
@@ -126,7 +126,7 @@ void FolderItem::updateImage() noexcept
         cancelThumbnail();
 
         // Loaded at 2x so they stay sharp on HiDPI screens (decoded in the background).
-        if (auto thumb { assets.thumbnail(m_entry.path, DESK_WINDOW_ICON_SIZE * 2) })
+        if (auto thumb { assets.thumbnail(m_entry.path, DESK_WINDOW_ICON_SIZE * 2, m_entry.mimeType) })
         {
             icon.setImage(thumb);
             return;

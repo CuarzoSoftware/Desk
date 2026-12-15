@@ -465,6 +465,11 @@ int FileChooserPortal::show(sd_bus_message *m, FilePicker::Kind kind) noexcept
     if (const std::string_view p { parent }; p.starts_with("wayland:"))
         request.picker->setForeignParent(std::string(p.substr(8)));
 
+    // The app's dialog (like an Open panel on macOS): the dock counts it as the app's window and
+    // Crystals shows the app's menus while it's active (even if the app has no window yet)
+    if (appId[0])
+        request.picker->setAppId(appId);
+
     request.picker->setMapped(true);
     request.picker->focusInitial();
     request.picker->activate();

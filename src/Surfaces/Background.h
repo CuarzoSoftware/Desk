@@ -142,6 +142,12 @@ private:
     std::string m_pressRenameKey;
     CZTimer m_renameTimer;
 
+    // A click released on an item of the selection selects only it, unless a double click follows
+    // (it opens the whole selection, see pointerButtonEvent())
+    std::string m_selectOnlyKey;
+    CZTimer m_selectOnlyTimer;
+    void selectOnlyNow() noexcept;
+
     bool m_rubberActive { false };
     SkPoint m_rubberStart {};
     std::unordered_set<std::string> m_rubberBase; // Kept selected (Ctrl/Shift + rubber band)

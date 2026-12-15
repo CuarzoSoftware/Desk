@@ -87,6 +87,8 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
         onDNDLeave.subscribe(this, [this](MDNDOffer &){ clearDropFeedback(); });
     }
 
+    m_selectOnlyTimer.setCallback([this](CZTimer*){ selectOnlyNow(); });
+
     // A slow second click on a name (see pointerButtonEvent())
     m_renameTimer.setCallback([this](CZTimer*){
         const std::string key { std::move(m_renameCandidate) };
@@ -236,9 +238,14 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
     navigate(dir);
     updateNavigation();
 
-    // A file chooser has no menus of its own
+    // A file chooser's are made by FilePicker (once its options are known, see WindowMenuBar)
     if (!picker())
-        m_menus = std::make_unique<WindowMenuBar>(*this);
+        makeMenus();
+}
+
+void FolderWindow::makeMenus() noexcept
+{
+    m_menus = std::make_unique<WindowMenuBar>(*this);
 }
 
 FolderWindow::~FolderWindow() noexcept
@@ -1005,6 +1012,19 @@ void FolderWindow::sortEntries() noexcept
 }
 
 /* ----------------------------------------- Actions ----------------------------------------- */
+
+void FolderWindow::selectOnlyNow() noexcept
+{
+    m_selectOnlyTimer.stop();
+
+    if (m_selectOnlyKey.empty())
+        return;
+
+    if (const auto index { indexOf(m_selectOnlyKey) })
+        selectOnly(index);
+
+    m_selectOnlyKey.clear();
+}
 
 void FolderWindow::openSelection(bool newWindow) noexcept
 {
@@ -1967,9 +1987,12 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
         // Not dragged: a click on a file of the selection selects only it
         if (e.button == BTN_LEFT)
         {
+            // Later: a double click opens the whole selection instead
             if (m_selectOnRelease && !m_dragPressKey.empty())
-                if (const auto index { indexOf(m_dragPressKey) })
-                    selectOnly(index);
+            {
+                m_selectOnlyKey = m_dragPressKey;
+                m_selectOnlyTimer.start(CZMouseSettings::DoubleClickMs());
+            }
 
             m_selectOnRelease = false;
             m_dragPressKey.clear();
@@ -2085,15 +2108,23 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
             m_pressRenameKey = key;
     }
 
-    // Double click: open (Ctrl: folders in a new window)
+    // Double click: open (Ctrl: folders in a new window). On a file of the selection: all of it
     if (m_lastClickKey == key && now - m_lastClickMs <= CZMouseSettings::DoubleClickMs())
     {
         m_pressRenameKey.clear();
         m_lastClickMs = 0;
-        selectOnly(target);
+        m_selectOnlyTimer.stop();
+        m_selectOnlyKey.clear();
+
+        if (!isSelected(*target))
+            selectOnly(target);
+
         openSelection(CtrlHeld());
         return;
     }
+
+    // Another click: the previous one's selection first
+    selectOnlyNow();
 
     m_lastClickMs = now;
     m_lastClickKey = key;

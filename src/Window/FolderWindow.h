@@ -225,6 +225,10 @@ public:
     } content { this };
 
 protected:
+    /// Makes its menus in the global menu bar (see WindowMenuBar). Folder windows' are made on
+    /// construction, a file chooser's once its options are known (by FilePicker).
+    void makeMenus() noexcept;
+
     /// A key of the name being edited (see renameSelection()): typed in it, or the Enter/Escape that
     /// just closed it (the press reaches the window after the field). Not for the window's shortcuts.
     bool renameOwnsKey(const CZKeyboardKeyEvent &e) noexcept;
@@ -474,6 +478,12 @@ private:
     // Clicking the name of the only file selected renames it, unless a double click follows
     std::string m_pressRenameKey, m_renameCandidate;
     CZTimer m_renameTimer;
+
+    // A click released on a file of the selection selects only it, unless a double click follows
+    // (it opens the whole selection, see pointerButtonEvent())
+    std::string m_selectOnlyKey;
+    CZTimer m_selectOnlyTimer;
+    void selectOnlyNow() noexcept;
 
     std::unique_ptr<ContextMenu> m_menu;
 

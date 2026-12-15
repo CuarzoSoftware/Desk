@@ -207,6 +207,7 @@ FilePicker::FilePicker(Options options, std::function<void(std::optional<Result>
 
     m_updateTimer.setCallback([this](CZTimer*){ update(); });
     setMinSize(SkISize::Make(minSize().width(), DESK_WINDOW_MIN_HEIGHT + 100));
+    makeMenus(); // Only the dialog's, named after the app (see WindowMenuBar)
     update();
 }
 

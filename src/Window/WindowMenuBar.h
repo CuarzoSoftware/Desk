@@ -12,6 +12,7 @@
 #include <vector>
 
 class FolderWindow;
+class FilePicker;
 
 /**
  * @brief A folder window's menus in the global menu bar (Heaven), modeled after Finder's.
@@ -25,6 +26,10 @@ class FolderWindow;
  * - **Go**: Back, Forward, Enclosing Folder, the user folders and Computer
  *
  * Their shortcuts are the window's (see FolderWindow::keyboardKeyEvent()).
+ *
+ * A file chooser's (FilePicker) only have what the dialog does: File (Open or Save, New Folder,
+ * Cancel), Edit (Select All, choosing several files), View and Go. The menu bar shows the name of
+ * the app it's for (its dialog, like an Open panel on macOS), and Quit cancels it.
  */
 class WindowMenuBar final : public CZObject
 {
@@ -40,6 +45,8 @@ public:
 
 private:
     using Action = std::function<void()>;
+    void buildPicker(FilePicker &picker) noexcept;
+    std::string appName() const noexcept; // Shown in the menu bar: "Desk", or a file chooser's app's
     void update() noexcept;
     std::shared_ptr<CZ::HNClientAPI::HNMenu> addMenu(CZ::HNClientAPI::HNObject *parent, const std::string &title) noexcept;
     std::shared_ptr<CZ::HNClientAPI::HNAction> addAction(CZ::HNClientAPI::HNObject *menu, const std::string &title,

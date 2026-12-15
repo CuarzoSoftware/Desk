@@ -227,6 +227,9 @@ public:
      * @brief Opens entries with their default apps (launchers are launched). Folders open in windows
      *        growing from their icon in @p origins (by path), if there.
      *
+     * Files with the same default app are opened with one launch: together if the app takes several
+     * (e.g. photos in one Retina window), else one by one.
+     *
      * @return The paths whose new window grows from its icon (no other opening animation needed).
      */
     std::unordered_set<std::string> open(const std::vector<const DeskEntry*> &entries,

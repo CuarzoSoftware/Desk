@@ -48,6 +48,8 @@ Background::Background(MScreen &screen) noexcept :
     // The size settled: the picture decoded at it (see suggestedSizeChanged())
     m_pictureResizeTimer.setCallback([this](CZTimer*){ applyBackground(); });
 
+    m_selectOnlyTimer.setCallback([this](CZTimer*){ selectOnlyNow(); });
+
     m_renameTimer.setCallback([this](CZTimer*) {
         DeskItem *target { item(m_renameCandidate) };
         m_renameCandidate.clear();
@@ -382,6 +384,19 @@ std::vector<const DeskEntry*> Background::selectedEntries() const noexcept
     return out;
 }
 
+void Background::selectOnlyNow() noexcept
+{
+    m_selectOnlyTimer.stop();
+
+    if (m_selectOnlyKey.empty())
+        return;
+
+    if (DeskItem *target { item(m_selectOnlyKey) })
+        selectOnly(target);
+
+    m_selectOnlyKey.clear();
+}
+
 void Background::selectOnly(DeskItem *selected) noexcept
 {
     for (auto &item : m_items)
@@ -599,8 +614,12 @@ void Background::pointerButtonEvent(const CZPointerButtonEvent &e)
         if (m_rubberActive)
             endRubberBand();
 
+        // Later: a double click opens the whole selection instead
         if (m_pressItem && m_selectOnRelease)
-            selectOnly(m_pressItem);
+        {
+            m_selectOnlyKey = m_pressItem->key();
+            m_selectOnlyTimer.start(CZMouseSettings::DoubleClickMs());
+        }
 
         // Not dragged: the slow second click renames, unless a double click follows
         if (m_pressItem && !m_pressRenameKey.empty() && m_pressItem->key() == m_pressRenameKey)
@@ -645,15 +664,23 @@ void Background::pointerButtonEvent(const CZPointerButtonEvent &e)
         return;
     }
 
-    // Double click: open.
+    // Double click: open. On an item of the selection: all of it
     if (m_lastClickKey == item->key() && now - m_lastClickMs <= CZMouseSettings::DoubleClickMs())
     {
         m_lastClickMs = 0;
         m_pressRenameKey.clear();
-        selectOnly(item);
+        m_selectOnlyTimer.stop();
+        m_selectOnlyKey.clear();
+
+        if (!item->selected())
+            selectOnly(item);
+
         openSelection();
         return;
     }
+
+    // Another click: the previous one's selection first
+    selectOnlyNow();
 
     m_lastClickMs = now;
     m_lastClickKey = item->key();

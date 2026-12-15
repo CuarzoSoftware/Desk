@@ -638,7 +638,8 @@ void Desk::initBus() noexcept
     if (r >= 0)
         r = sd_bus_request_name(bus->bus(), "org.cuarzo.Desk", 0);
 
-    if (r < 0)
+    // Marco may own it already (it's Desk's app id, owned on this same connection, see MApp::appId())
+    if (r < 0 && r != -EALREADY)
         Log(CZWarning, CZLN, "Can't own org.cuarzo.Desk on the session bus: {}", strerror(-r));
 
     // The standard file manager interface (another file manager may own it: then it's theirs)
@@ -1108,6 +1109,7 @@ std::vector<std::shared_ptr<const XDGDesktopEntry>> Desk::appsFor(const DeskEntr
 std::unordered_set<std::string> Desk::open(const std::vector<const DeskEntry*> &entries, const std::unordered_map<std::string, IconOrigin> *origins) noexcept
 {
     std::unordered_set<std::string> fromIcon;
+    std::vector<std::pair<std::shared_ptr<const XDGDesktopEntry>, std::vector<fs::path>>> byApp; // In selection order
 
     for (const DeskEntry *e : entries)
     {
@@ -1134,12 +1136,16 @@ std::unordered_set<std::string> Desk::open(const std::vector<const DeskEntry*> &
             continue;
         }
 
+        // Files: with their default app, all of an app's at once (below)
         if (auto app { xdgkit->mimeDatabase().defaultApp(e->mimeType) })
         {
             Log(CZInfo, CZLN, "Opening {} ({}) with {}", e->path.string(), e->mimeType, app->id);
+            auto group { std::find_if(byApp.begin(), byApp.end(), [&app](const auto &g){ return g.first->id == app->id; }) };
 
-            if (app->open({ e->path }))
-                announceLaunch(*app);
+            if (group == byApp.end())
+                byApp.emplace_back(app, std::vector<fs::path> { e->path });
+            else
+                group->second.emplace_back(e->path);
 
             continue;
         }
@@ -1148,6 +1154,13 @@ std::unordered_set<std::string> Desk::open(const std::vector<const DeskEntry*> &
         Log(CZInfo, CZLN, "No app found for {} ({}): trying xdg-open", e->path.string(), e->mimeType);
         Spawn({ "xdg-open", e->path.string() });
     }
+
+    // One launch per app, with all its files: an app that takes several (Exec's %F or %U, e.g.
+    // Retina) shows them together (e.g. in one window), else it's started once per file (see
+    // XDGDesktopEntry::launch())
+    for (const auto &[app, files] : byApp)
+        if (app->open(files))
+            announceLaunch(*app);
 
     return fromIcon;
 }

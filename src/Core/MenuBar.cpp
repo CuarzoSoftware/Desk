@@ -135,7 +135,11 @@ MenuBar::MenuBar() noexcept
     addAction(m_go.get(), "Trash", "", [desk]{ desk->openTrash(); });
 
     // The app menu's Quit doesn't apply: the desktop is always there (like Finder by default).
-    m_client->onQuit.subscribe(this, []{ Log(CZInfo, CZLN, "Ignoring Quit: the desktop keeps running"); });
+    m_client->onQuit.subscribe(this, [this]{
+        // A file chooser's cancels it (see WindowMenuBar)
+        if (m_client->activeTopbar() == m_topbar.get())
+            Log(CZInfo, CZLN, "Ignoring Quit: the desktop keeps running");
+    });
 
     m_client->setActiveTopbar(m_topbar.get());
     m_client->setPrivateHandle(desk->marco->privateHandle());
@@ -153,6 +157,7 @@ void MenuBar::activate() noexcept
     if (!m_client || !m_topbar || m_client->activeTopbar() == m_topbar.get())
         return;
 
+    m_client->setName("Desk"); // A file chooser's may have shown its app's (see WindowMenuBar)
     m_client->setActiveTopbar(m_topbar.get());
     m_client->commit();
 }

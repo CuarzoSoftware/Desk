@@ -1,4 +1,5 @@
 #include <Window/InfoWindow.h>
+#include <CZ/AssetBroker/ABCore.h>
 #include <Core/Log.h>
 #include <CZ/AK/AKPicture.h>
 #include <CZ/AK/AKTheme.h>
@@ -492,7 +493,7 @@ void InfoWindow::updateImages() noexcept
         previewImage.setImage(thumbnail);
     else if (themed)
         // Rendered for the size it's drawn at
-        previewImage.setImageProvider([themed](Int32 pixels, Int32 scale){ return GetDesk()->assets.sized(themed, pixels, scale); });
+        previewImage.setImageProvider(ABCore::SizedProvider(themed));
     else
         previewImage.setImage(nullptr);
 

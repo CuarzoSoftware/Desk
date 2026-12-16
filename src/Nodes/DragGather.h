@@ -3,7 +3,7 @@
 
 #include <Core/Types.h>
 #include <Core/Assets.h>
-#include <CZ/Marco/Roles/MSubsurface.h>
+#include <CZ/Marco/Roles/MFlyingSurface.h>
 #include <CZ/Marco/Roles/MDND.h>
 #include <CZ/AK/Nodes/AKImageFrame.h>
 #include <CZ/Core/CZLinearAnimation.h>
@@ -45,7 +45,7 @@ public:
 
 private:
     // An icon flying (see the class description)
-    class Flyer final : public MSubsurface
+    class Flyer final : public MFlyingSurface
     {
     public:
         Flyer(MSurface &parent) noexcept;

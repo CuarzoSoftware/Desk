@@ -67,25 +67,6 @@ ABIconKey Assets::iconKey(std::vector<std::string> names) noexcept
     return key;
 }
 
-std::shared_ptr<RImage> Assets::sized(const std::shared_ptr<RImage> &icon, Int32 pixels, Int32 scale) noexcept
-{
-    CZ_UNUSED(scale) // pixels are already physical: the same artwork for every scale
-
-    if (!icon || !m_ab)
-        return icon;
-
-    auto src { m_sources.find(icon.get()) };
-
-    if (src == m_sources.end() || src->second.image.expired())
-        return icon;
-
-    // Same lookup (so an SVG is rendered again from the same file: other sizes of a theme may be
-    // different artwork, e.g. padded for panels), fitted in the new size. Shared and cached by the
-    // ABCore (and the service).
-    auto image { m_ab->icon(src->second.key, { std::max(1, pixels), std::max(1, pixels) }) };
-    return image ? image : icon;
-}
-
 std::shared_ptr<RImage> Assets::themedIcon(const std::vector<std::string> &names) noexcept
 {
     std::string cacheKey;
@@ -97,20 +78,7 @@ std::shared_ptr<RImage> Assets::themedIcon(const std::vector<std::string> &names
         return it->second;
 
     // One lookup with fallbacks (cached, including misses)
-    std::shared_ptr<RImage> image;
-
-    if (m_ab)
-    {
-        const auto key { iconKey(names) };
-        image = m_ab->icon(key, { DESK_ICON_LOAD_SIZE, DESK_ICON_LOAD_SIZE });
-
-        if (image)
-        {
-            std::erase_if(m_sources, [](const auto &pair){ return pair.second.image.expired(); });
-            m_sources[image.get()] = { image, key };
-        }
-    }
-
+    auto image { m_ab ? m_ab->icon(iconKey(names)) : nullptr };
     m_icons[cacheKey] = image;
     return image;
 }
@@ -163,64 +131,17 @@ const ABShadow Assets::DesktopShadow { 0, DESK_ICON_SHADOW_RADIUS / DESK_ICON_SI
 const ABShadow Assets::WindowShadow { 0, DESK_WINDOW_ICON_SHADOW_RADIUS / DESK_WINDOW_ICON_SIZE,
     0.f, DESK_WINDOW_ICON_SHADOW_OFFSET_Y / DESK_WINDOW_ICON_SIZE, DESK_WINDOW_ICON_SHADOW_COLOR };
 
-std::shared_ptr<RImage> Assets::shadowedIcon(const std::shared_ptr<RImage> &icon, Int32 pixels, Int32 scale, const ABShadow &shadow) noexcept
+std::shared_ptr<RImage> Assets::shadowedIcon(const std::shared_ptr<RImage> &icon, Int32 pixels, const ABShadow &shadow) noexcept
 {
-    CZ_UNUSED(scale) // pixels are already physical: the same artwork for every scale
-
-    if (!icon)
-        return {};
-
-    pixels = std::max(pixels, 8);
+    if (!icon || !m_ab)
+        return icon;
 
     // The image covers the icon plus the shadow's room on each side (whole pixels: the icon stays
     // on the pixel grid when drawn 1:1)
+    pixels = std::max(pixels, 8);
     ABShadow padded { shadow };
     padded.padding = ABShadow::PaddingFor(pixels, ShadowMargin(shadow));
-    const Int32 size { std::max(1, pixels - 2 * padded.padding) };
-
-    // Themed icons: drawn with their shadow by the AssetBroker, from their file at the exact size
-    if (m_ab)
-        if (auto src { m_sources.find(icon.get()) }; src != m_sources.end() && !src->second.image.expired())
-            if (auto image { m_ab->icon(src->second.key, { pixels, pixels }, nullptr, &padded) })
-                return image;
-
-    // Thumbnails (decoded here)
-    if (auto it { m_shadowed.find({ icon.get(), pixels, scale, &shadow }) }; it != m_shadowed.end() && !it->second.icon.expired())
-        return it->second.image;
-
-    std::erase_if(m_shadowed, [](const auto &pair){ return pair.second.icon.expired(); });
-
-    const SkScalar margin { SkScalar(padded.padding) };
-    const SkScalar sigma { shadow.radius * size / 3.f };
-    const SkScalar dx { shadow.offsetX * size }, dy { shadow.offsetY * size };
-
-    // Pictures at least as large as the icon: resampled once, with a cubic filter
-    auto source { icon->skImage() };
-    auto surface { source ? RSurface::Make(SkISize::Make(pixels, pixels), 1, true) : nullptr };
-
-    if (!surface)
-        return icon;
-
-    {
-        auto pass { surface->beginPass(RPassCap_SkCanvas) };
-        SkCanvas *c { pass->getCanvas() };
-        c->clear(SK_ColorTRANSPARENT);
-
-        // Contained and centered in the icon square (keeping the aspect ratio).
-        const SkScalar s { std::min(SkScalar(size) / source->width(), SkScalar(size) / source->height()) };
-        const SkRect dst { SkRect::MakeXYWH(margin + (size - source->width() * s) / 2.f, margin + (size - source->height() * s) / 2.f,
-                                            source->width() * s, source->height() * s) };
-
-        SkPaint paint;
-        paint.setAntiAlias(true);
-        paint.setImageFilter(SkImageFilters::DropShadow(dx, dy, sigma, sigma, shadow.color, nullptr));
-        c->drawImageRect(source, SkRect::MakeIWH(source->width(), source->height()), dst,
-                         SkSamplingOptions(SkCubicResampler::Mitchell()), &paint, SkCanvas::kFast_SrcRectConstraint);
-    }
-
-    auto image { surface->image() };
-    m_shadowed[{ icon.get(), pixels, scale, &shadow }] = { icon, image };
-    return image;
+    return m_ab->shadowed(icon, pixels, padded);
 }
 
 bool Assets::HasThumbnail(const std::string &mimeType) noexcept
@@ -403,28 +324,7 @@ std::shared_ptr<RImage> Assets::picture(const fs::path &path, SkISize screen, Se
         if (p.key == key)
             return p.image;
 
-    auto image { decode(path, [screen, fit](SkISize src) {
-        // The size it covers/fits the screen at, never upscaled (the frame scales it up).
-        float s;
-
-        if (fit == Settings::Fit::Fill)
-            return SkISize::Make(std::min(src.width(), screen.width()), std::min(src.height(), screen.height()));
-        else if (fit == Settings::Fit::Cover)
-            s = std::max(float(screen.width()) / src.width(), float(screen.height()) / src.height());
-        else
-            s = std::min(float(screen.width()) / src.width(), float(screen.height()) / src.height());
-
-        s = std::min(s, 1.f);
-        return SkISize::Make(std::max(1, Int32(std::ceil(src.width() * s))), std::max(1, Int32(std::ceil(src.height() * s))));
-    }) };
-
-    // SVG (or anything the codecs don't know): Ream renders it at the screen size.
-    if (!image && m_format.format() != 0)
-        image = RImage::LoadFile(path, m_format, screen);
-
-    if (!image)
-        Log(CZError, CZLN, "Can't load the background picture {}", path.string());
-
+    auto image { AKPicture::Load(path, screen, fit) };
     m_pictures.push_back({ key, image });
 
     if (m_pictures.size() > 4)

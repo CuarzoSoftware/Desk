@@ -1,4 +1,5 @@
 #include <Nodes/FolderListRow.h>
+#include <CZ/AssetBroker/ABCore.h>
 #include <CZ/AK/AKTheme.h>
 #include <CZ/Core/Events/CZWindowStateEvent.h>
 #include <CZ/Ream/RImage.h>
@@ -81,7 +82,7 @@ void FolderListRow::setEntry(const DeskEntry &entry) noexcept
 
     // The themed icon at the exact size it's drawn at (through the AssetBroker, see Assets)
     if (auto image { GetDesk()->assets.icon(entry) })
-        icon.setImageProvider([image](Int32 pixels, Int32 scale){ return GetDesk()->assets.sized(image, pixels, scale); });
+        icon.setImageProvider(ABCore::SizedProvider(image));
     else
         icon.setImage(nullptr);
 }

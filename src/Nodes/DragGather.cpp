@@ -4,13 +4,8 @@
 #include <CZ/Core/CZEase.h>
 #include <cmath>
 
-DragGather::Flyer::Flyer(MSurface &parent) noexcept : MSubsurface(&parent)
+DragGather::Flyer::Flyer(MSurface &parent) noexcept : MFlyingSurface(&parent)
 {
-    setColor(CZAdaptiveColor(0x00000000));
-
-    // Purely visual
-    SkRegion empty;
-    setCustomInputRegion(&empty);
     frame.setPassive();
     frame.setSizeMode(AKImageFrame::SizeMode::Fill);
     frame.layout().setWidthPercent(100.f);
@@ -31,7 +26,7 @@ DragGather::DragGather(MDND &dnd, const SkPoint &front, Int32 iconSize, const AB
 
             // Landed: hidden in the same commit of the drag icon where it becomes the stack
             for (auto &flyer : m_flyers)
-                flyer->setMapped(false);
+                flyer->finish();
 
             if (m_onFinished)
                 m_onFinished();
@@ -48,7 +43,7 @@ DragGather::DragGather(MDND &dnd, const SkPoint &front, Int32 iconSize, const AB
     {
         auto &flyer { m_flyers.emplace_back(std::make_unique<Flyer>(dnd)) };
         flyer->placeBelow(nullptr);
-        flyer->frame.setImage(assets.shadowedIcon(flight.image, pixels, scale, shadow));
+        flyer->frame.setImage(assets.shadowedIcon(flight.image, pixels, shadow));
     }
 
     step(0.0);
@@ -81,10 +76,7 @@ void DragGather::step(Float64 progress) noexcept
 
         // The surface covers the shadow around the icon too
         const SkScalar margin { size * m_margin };
-        const Int32 side { std::max(1, Int32(std::lround(size + 2.f * margin))) };
-        auto &flyer { *m_flyers[i] };
-        flyer.layout().setWidth(side);
-        flyer.layout().setHeight(side);
-        flyer.setPos(Int32(std::lround(x - margin)), Int32(std::lround(y - margin)));
+        const SkScalar side { size + 2.f * margin };
+        m_flyers[i]->setRect(SkRect::MakeXYWH(x - margin, y - margin, side, side));
     }
 }

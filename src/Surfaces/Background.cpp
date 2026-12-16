@@ -133,8 +133,7 @@ void Background::applyBackground() noexcept
 
     picture.setImage(image);
     picture.setVisible(image != nullptr);
-    picture.setSizeMode(s.fit == Settings::Fit::Contain ? AKImageFrame::SizeMode::Contain :
-                        s.fit == Settings::Fit::Fill ? AKImageFrame::SizeMode::Fill : AKImageFrame::SizeMode::Cover);
+    picture.setSizeMode(s.fit);
 }
 
 void Background::suggestedSizeChanged()

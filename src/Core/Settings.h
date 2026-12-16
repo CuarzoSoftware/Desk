@@ -3,6 +3,7 @@
 
 #include <set>
 #include <Core/Types.h>
+#include <CZ/AK/AKPicture.h>
 #include <CZ/skia/core/SkPoint.h>
 #include <filesystem>
 #include <map>
@@ -50,7 +51,7 @@
 class Settings
 {
 public:
-    enum class Fit { Cover, Contain, Fill };
+    using Fit = CZ::AKPicture::Fit;
 
     /// Icon order: Custom keeps the cells the user chose (positions), the others arrange every icon.
     enum class SortBy { Custom, Name, Kind, Size };

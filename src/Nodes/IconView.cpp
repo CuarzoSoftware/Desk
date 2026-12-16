@@ -28,7 +28,7 @@ void IconView::setImage(std::shared_ptr<RImage> image) noexcept
 
     // Rendered for the size it's drawn at on each screen (the frame includes the shadow margin).
     if (image)
-        frame.setImageProvider([this, image](Int32 pixels, Int32 scale){ return GetDesk()->assets.shadowedIcon(image, pixels, scale, m_shadow); });
+        frame.setImageProvider([this, image](Int32 pixels, Int32){ return GetDesk()->assets.shadowedIcon(image, pixels, m_shadow); });
     else
         frame.setImage(nullptr);
 }

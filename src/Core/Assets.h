@@ -10,8 +10,6 @@
 #include <CZ/AssetBroker/ABShadow.h>
 #include <CZ/skia/core/SkSize.h>
 #include <deque>
-#include <map>
-#include <tuple>
 #include <functional>
 #include <filesystem>
 #include <memory>
@@ -44,23 +42,13 @@ public:
     static const ABShadow WindowShadow;
 
     /**
-     * @brief @p icon over its drop shadow @p shadow, @p pixels wide/tall (for the size it's drawn
-     *        at on each screen, see IconView).
+     * @brief @p icon over its drop shadow @p shadow, in one image @p pixels wide/tall (for the size
+     *        it's drawn at on each screen, see IconView and ABCore::shadowed()).
      *
-     * The icon fills the middle, with a ShadowMargin() border (fraction of the icon size) on every
-     * side for the shadow. Themed icons are drawn with their shadow by the AssetBroker (loaded
-     * again at their exact size from their file, and shared with other apps if the service is
-     * running). Thumbnails are drawn here (cached per thumbnail, size and shadow).
+     * The icon (or thumbnail) fills the middle, with a ShadowMargin() border (fraction of the icon
+     * size) on every side for the shadow.
      */
-    std::shared_ptr<RImage> shadowedIcon(const std::shared_ptr<RImage> &icon, Int32 pixels, Int32 scale, const ABShadow &shadow) noexcept;
-
-    /**
-     * @brief @p icon (loaded by this class) again, at @p pixels for a screen with scale @p scale.
-     *
-     * Rendered again from the same file at that size (through the AssetBroker: shared with other
-     * apps if the service is running). Returns @p icon itself if it's not known (e.g. thumbnails).
-     */
-    std::shared_ptr<RImage> sized(const std::shared_ptr<RImage> &icon, Int32 pixels, Int32 scale) noexcept;
+    std::shared_ptr<RImage> shadowedIcon(const std::shared_ptr<RImage> &icon, Int32 pixels, const ABShadow &shadow) noexcept;
 
     /// The shadow border of shadowedIcon(), as a fraction of the icon size.
     static float ShadowMargin(const ABShadow &shadow) noexcept { return shadow.radius; }
@@ -149,23 +137,6 @@ private:
     };
 
     std::vector<Picture> m_pictures; // A few recent ones (one per screen size, usually)
-
-    struct Shadowed
-    {
-        std::weak_ptr<RImage> icon;
-        std::shared_ptr<RImage> image;
-    };
-
-    std::map<std::tuple<const RImage*, Int32, Int32, const ABShadow*>, Shadowed> m_shadowed; // Thumbnails, by image, size, scale and shadow
-
-    // Where each loaded icon comes from (to load it at other sizes)
-    struct Source
-    {
-        std::weak_ptr<RImage> image;
-        ABIconKey key;
-    };
-
-    std::unordered_map<const RImage*, Source> m_sources;
 };
 
 #endif // ASSETS_H

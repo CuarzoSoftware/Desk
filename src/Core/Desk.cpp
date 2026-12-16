@@ -1554,9 +1554,7 @@ static constexpr const char *CopiedFilesMime { "x-special/gnome-copied-files" };
 static const CZInputEvent &LatestInput() noexcept
 {
     auto app { AKApp::Get() };
-    const CZInputEvent &button { app->pointer().history().button };
-    const CZInputEvent &key { app->keyboard().history().key };
-    return key.serial > button.serial ? key : button;
+    return app->latestInput();
 }
 
 void Desk::copyFiles(const std::vector<fs::path> &files, bool cut) noexcept

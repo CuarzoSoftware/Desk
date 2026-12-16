@@ -87,44 +87,10 @@ InfoWindow::PermissionRow::PermissionRow(AKNode *parent) noexcept : AKContainer(
 
 InfoWindow::InfoWindow(const DeskEntry &entry) noexcept : m_entry(entry)
 {
-    layout().setFlexDirection(YGFlexDirectionColumn);
     layout().setPadding(YGEdgeBottom, 4.f);
     setKeyboardFocusable(true);
 
     const SkFontStyle bold { SkFontStyle::kBold_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant };
-
-    // Transparent: the background view shows the blur (or its fallback color)
-    setColor(CZAdaptiveColor(0));
-    setBlurMaterial(MBlurMaterial::Popover);
-    background.setPassive();
-    background.setDisabledColor(AKTheme::WindowBackground);
-    background.layout().setPositionType(YGPositionTypeAbsolute);
-    background.layout().setPosition(YGEdgeLeft, 0.f);
-    background.layout().setPosition(YGEdgeTop, 0.f);
-    background.layout().setWidthPercent(100.f);
-    background.layout().setHeightPercent(100.f);
-
-    /* Title bar: the window is dragged by it */
-
-    titleBar.userCaps.add(UCWindowMove);
-    titleBar.layout().setHeight(TitleBarHeight);
-    titleBar.layout().setFlexShrink(0.f);
-    titleBar.layout().setAlignItems(YGAlignCenter);
-    titleBar.layout().setPadding(YGEdgeHorizontal, 10.f);
-    titleBar.layout().setGap(YGGutterColumn, 8.f);
-    windowButtons.layout().setFlexShrink(0.f);
-    titleBox.setPassive();
-    titleBox.layout().setFlex(1.f);
-    titleBox.layout().setMinWidth(0.f);
-    titleBox.layout().setJustifyContent(YGJustifyCenter);
-    title.setFontSize(13.f);
-    title.setFontStyle(bold);
-    title.setTextColor(AKTheme::WindowFrameText);
-    title.setTruncates(true);
-    title.layout().setFlexShrink(1.f);
-    titleSpacer.setPassive();
-    titleSpacer.layout().setFlexShrink(0.f);
-    titleSpacer.layout().setWidth(3 * AKTheme::WindowButtonSize.width() + 2 * AKTheme::WindowButtonGap);
 
     /* Header */
 
@@ -306,8 +272,7 @@ void InfoWindow::refresh() noexcept
 
     const std::string fileName { isVolume() || path.filename().empty() ? m_entry.name : path.filename().string() };
     const std::string shownName { m_entry.name.empty() ? fileName : m_entry.name };
-    setTitle(shownName + " Info");
-    title.setText(shownName + " Info");
+    setPanelTitle(shownName + " Info");
     name.setText(shownName);
     modified.setText("Modified: " + Desk::FormatDate(st.stx_mtime.tv_sec));
 
@@ -754,7 +719,7 @@ void InfoWindow::windowStateEvent(const CZWindowStateEvent &e)
 
 void InfoWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
 {
-    MToplevel::keyboardKeyEvent(e);
+    MPanelWindow::keyboardKeyEvent(e);
 
     if (e.isPressed && e.code == KEY_W && CtrlHeld())
         setMapped(false); // Destroyed by Desk

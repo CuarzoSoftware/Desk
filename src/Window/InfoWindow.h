@@ -4,7 +4,7 @@
 #include <Core/Types.h>
 #include <Core/Desk.h>
 #include <Nodes/IconView.h>
-#include <CZ/Marco/Roles/MToplevel.h>
+#include <CZ/Marco/Roles/MPanelWindow.h>
 #include <CZ/Marco/Nodes/MPopUpButton.h>
 #include <CZ/Marco/Nodes/MVibrancyView.h>
 #include <CZ/AK/Nodes/AKContainer.h>
@@ -51,7 +51,7 @@
  * shown. The user can resize it: the values wrap at its width, and the sections scroll when it's
  * shorter than them. The values can be selected and copied. Read again whenever it's activated; ⌃W closes it.
  */
-class InfoWindow final : public MToplevel
+class InfoWindow final : public MPanelWindow
 {
 public:
     InfoWindow(const DeskEntry &entry) noexcept;
@@ -60,7 +60,6 @@ public:
     static constexpr Int32 DefaultWidth    { 300 };
     static constexpr Int32 MinWidth        { 260 };
     static constexpr Int32 MinHeight       { 160 };
-    static constexpr Int32 TitleBarHeight  { 28 };
     static constexpr SkScalar Padding      { AKDisclosureSection::ContentPadding };
     static constexpr SkScalar LabelWidth   { 70.f };
     static constexpr Int32 PreviewSize     { 160 };
@@ -70,16 +69,6 @@ public:
 
     /// Reads the file again and shows it.
     void refresh() noexcept;
-
-    /* What's behind the window, blurred (vibrancy), or the window background color without it */
-    MVibrancyView background { this };
-
-    /* Title bar */
-    AKContainer titleBar { YGFlexDirectionRow, false, this };
-    AKWindowButtonGroup windowButtons { &titleBar };
-    AKContainer titleBox { YGFlexDirectionRow, false, &titleBar };
-    AKText title { "", &titleBox };
-    AKContainer titleSpacer { YGFlexDirectionRow, false, &titleBar }; // As wide as the buttons: the title stays centered
 
     /* Header */
     AKContainer header { YGFlexDirectionRow, false, this };

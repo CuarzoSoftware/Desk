@@ -31,13 +31,6 @@ public:
 
     /// Unmaps the menu (rows are destroyed on the next open(), this may run from a row's handler).
     void close() noexcept { setMapped(false); }
-
-    MMenuAction &addAction(const std::string &text, std::function<void()> onClicked, bool enabled = true) noexcept;
-    void addDivider() noexcept;
-
-private:
-    std::unique_ptr<MMenuView> m_view;
-    std::vector<std::unique_ptr<MMenuItem>> m_items;
 };
 
 #endif // CONTEXTMENU_H

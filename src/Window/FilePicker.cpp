@@ -37,7 +37,6 @@ FilePicker::FilePicker(Options options, std::function<void(std::optional<Result>
 {
     const bool saving { m_options.kind == Kind::Save };
     const bool folders { m_options.directory || m_options.kind == Kind::SaveFiles };
-    const SkRegion empty;
 
     if (m_options.title.empty())
         m_options.title = saving ? "Save" : folders ? "Choose Folder" : "Open";
@@ -53,7 +52,7 @@ FilePicker::FilePicker(Options options, std::function<void(std::optional<Result>
     pathPopUp.layout().setMaxWidth(260.f);
     pathPopUp.layout().setFlexGrow(1.f);
     pathPopUp.layout().setFlexShrink(1.f);
-    pathSpacer.setInputRegion(&empty);
+    pathSpacer.setPassive();
     pathSpacer.layout().setFlex(1.f);
     search.layout().setWidth(180.f);
     search.layout().setMinWidth(100.f);
@@ -75,7 +74,7 @@ FilePicker::FilePicker(Options options, std::function<void(std::optional<Result>
 
     /* Footer */
 
-    footerLine.setInputRegion(&empty);
+    footerLine.setPassive();
     footerLine.layout().setHeight(1.f);
     footerLine.layout().setFlexShrink(0.f);
 
@@ -93,7 +92,7 @@ FilePicker::FilePicker(Options options, std::function<void(std::optional<Result>
     {
         label->setFontSize(13.f);
         label->setTextColor(AKTheme::Label);
-        label->setInputRegion(&empty);
+        label->setPassive();
     }
 
     // Saving: "Save As: [name]", the name selected without its extension (like macOS)
@@ -148,7 +147,7 @@ FilePicker::FilePicker(Options options, std::function<void(std::optional<Result>
         view.label = std::make_unique<AKText>(choice.label.empty() ? choice.id : choice.label + ":", &optionsRow);
         view.label->setFontSize(13.f);
         view.label->setTextColor(AKTheme::Label);
-        view.label->setInputRegion(&empty);
+        view.label->setPassive();
         view.label->layout().setMargin(YGEdgeLeft, 8.f);
 
         std::vector<std::string> labels;
@@ -174,7 +173,7 @@ FilePicker::FilePicker(Options options, std::function<void(std::optional<Result>
     // [New Folder]                    [Cancel] [Open]
     newFolderButton.setVisible(saving || folders);
     newFolderButton.onClick.subscribe(this, [this](const auto &){ newFolder(); });
-    buttonsSpacer.setInputRegion(&empty);
+    buttonsSpacer.setPassive();
     buttonsSpacer.layout().setFlex(1.f);
 
     for (AKButton *button : { &newFolderButton, &cancelButton, &acceptButton })

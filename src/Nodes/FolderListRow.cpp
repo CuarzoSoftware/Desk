@@ -1,6 +1,5 @@
 #include <Nodes/FolderListRow.h>
 #include <CZ/AK/AKTheme.h>
-#include <CZ/Core/Events/CZColorSchemeEvent.h>
 #include <CZ/Core/Events/CZWindowStateEvent.h>
 #include <CZ/Ream/RImage.h>
 
@@ -8,14 +7,12 @@ FolderListRow::FolderListRow(AKNode *parent) noexcept :
     AKRoundSolidColor(0, CZBorderRadius::Make(5), parent)
 {
     // Clicks are handled by the window (see FolderWindow::pointerButtonEvent())
-    const SkRegion empty;
-
     layout().setFlexDirection(YGFlexDirectionRow);
     layout().setAlignItems(YGAlignCenter);
     layout().setPadding(YGEdgeHorizontal, DESK_LIST_PADDING);
     layout().setGap(YGGutterColumn, DESK_LIST_GAP);
 
-    icon.setInputRegion(&empty);
+    icon.setPassive();
     icon.layout().setWidth(DESK_LIST_ICON_SIZE);
     icon.layout().setHeight(DESK_LIST_ICON_SIZE);
     icon.layout().setFlexShrink(0.f);
@@ -23,7 +20,7 @@ FolderListRow::FolderListRow(AKNode *parent) noexcept :
     // Fixed widths (the header's, see setColumns()), the rest of the row empty; each one clips its text
     for (AKContainer *box : { &nameBox, &dateBox, &sizeBox, &kindBox })
     {
-        box->setInputRegion(&empty);
+        box->setPassive();
         box->enableChildrenClipping(true);
         box->layout().setAlignItems(YGAlignCenter);
         box->layout().setHeightPercent(100.f);
@@ -41,7 +38,7 @@ FolderListRow::FolderListRow(AKNode *parent) noexcept :
 
     for (AKText *text : { &name, &date, &size, &kind })
     {
-        text->setInputRegion(&empty);
+        text->setPassive();
         text->setFontSize(DESK_LIST_FONT_SIZE);
         text->layout().setFlexShrink(0.f);
     }
@@ -109,12 +106,6 @@ void FolderListRow::setSelected(bool selected) noexcept
     updateColors();
 }
 
-void FolderListRow::colorSchemeEvent(const CZColorSchemeEvent &e)
-{
-    AKRoundSolidColor::colorSchemeEvent(e);
-    updateColors();
-}
-
 void FolderListRow::windowStateEvent(const CZWindowStateEvent &e)
 {
     AKRoundSolidColor::windowStateEvent(e);
@@ -142,7 +133,6 @@ void FolderListRow::setDropTarget(bool target) noexcept
 
 void FolderListRow::updateColors() noexcept
 {
-    const CZColorScheme scheme { colorScheme() };
     const bool highlighted { m_selected || m_dropTarget };
     const bool emphasized { highlighted && activated() };
 
@@ -150,9 +140,9 @@ void FolderListRow::updateColors() noexcept
     if (!highlighted)
         setBackgroundColor(SK_ColorTRANSPARENT);
     else if (emphasized)
-        setBackgroundColor(AKTheme::SelectedContentBackground.resolve(scheme));
+        setBackgroundColor(AKTheme::SelectedContentBackground);
     else
-        setBackgroundColor(AKTheme::UnemphasizedSelectedContentBackground.resolve(scheme));
+        setBackgroundColor(AKTheme::UnemphasizedSelectedContentBackground);
 
     name.setTextColor(emphasized ? AKTheme::White : AKTheme::Label);
 

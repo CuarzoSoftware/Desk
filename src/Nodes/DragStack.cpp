@@ -8,8 +8,7 @@ DragStack::DragStack(Int32 iconSize, AKNode *parent) noexcept :
     m_iconSize(iconSize),
     m_badgeHeight(std::max(18, Int32(std::round(iconSize * 0.34f))))
 {
-    SkRegion empty;
-    setInputRegion(&empty);
+    setPassive();
     layout().setPositionType(YGPositionTypeAbsolute);
     layout().setPosition(YGEdgeLeft, 0.f);
     layout().setPosition(YGEdgeTop, 0.f);

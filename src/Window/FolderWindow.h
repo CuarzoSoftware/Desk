@@ -12,7 +12,7 @@
 #include <CZ/AK/Nodes/AKSolidColor.h>
 #include <CZ/AK/Nodes/AKGridView.h>
 #include <CZ/AK/Nodes/AKListView.h>
-#include <Nodes/ToolbarButton.h>
+#include <CZ/AK/Nodes/AKToolbarButton.h>
 #include <Nodes/ViewPopUp.h>
 #include <Nodes/FolderListRow.h>
 #include <Window/FolderListHeader.h>
@@ -199,8 +199,8 @@ public:
     {
         Content(AKNode *parent) noexcept;
         AKContainer toolbar { YGFlexDirectionRow, false, this };
-        ToolbarButton back { "chevron_left", &toolbar };
-        ToolbarButton forward { "chevron_right", &toolbar };
+        AKToolbarButton back { "chevron_left", &toolbar };
+        AKToolbarButton forward { "chevron_right", &toolbar };
         AKText title { "", &toolbar };
         AKContainer toolbarSpacer { YGFlexDirectionRow, false, &toolbar }; // What follows is at the right
         AKButton emptyTrash { "Empty", &toolbar }; // Showing the trash only (see askEmptyTrash())

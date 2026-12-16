@@ -51,7 +51,6 @@ public:
     AKText kind { "", &kindBox };
 
 protected:
-    void colorSchemeEvent(const CZColorSchemeEvent &e) override;
     void windowStateEvent(const CZWindowStateEvent &e) override;
 
 private:

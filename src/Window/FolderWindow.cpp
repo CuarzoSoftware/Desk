@@ -144,6 +144,8 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
         });
 
     // The column titles follow the list horizontally
+    content.list.setKeyboardScrolling(false); // The arrow keys move the selection
+    content.grid.setKeyboardScrolling(false);
     content.list.onOffsetChanged.subscribe(this, [this]{
         content.listHeader.layout().setPosition(YGEdgeLeft, content.list.offsetX());
     });
@@ -279,17 +281,16 @@ FolderWindow::Content::Content(AKNode *parent) noexcept : AKSolidColor(AKTheme::
     toolbar.layout().setPadding(YGEdgeHorizontal, 12.f);
     toolbar.layout().setGap(YGGutterColumn, 2.f);
 
-    const SkRegion empty;
     title.setFontSize(16.f);
     title.setFontStyle(SkFontStyle(SkFontStyle::kBold_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant));
     title.setTextColor(AKTheme::Label);
     title.layout().setMargin(YGEdgeLeft, 8.f);
     title.layout().setFlexShrink(1.f);
     title.setTruncates(true); // "Very long folder na…" when the toolbar is narrow
-    title.setInputRegion(&empty);
+    title.setPassive();
 
     // At the right (like Finder's): Empty (the trash only), then Grid or List
-    toolbarSpacer.setInputRegion(&empty);
+    toolbarSpacer.setPassive();
     toolbarSpacer.layout().setFlex(1.f);
     emptyTrash.setBackgroundColor(AKTheme::SystemRed); // Destructive
     emptyTrash.setContentColor(AKTheme::White);
@@ -302,7 +303,7 @@ FolderWindow::Content::Content(AKNode *parent) noexcept : AKSolidColor(AKTheme::
     // FolderWindow::setSearchActive()). Clicks on it reach the field
     searchActivity.insertAfter(&searchField.searchIcon);
     searchActivity.layout().setFlexShrink(0.f);
-    searchActivity.setInputRegion(&empty);
+    searchActivity.setPassive();
     searchActivity.stop();
     searchActivity.setVisible(false);
     searchField.layout().setWidth(180.f);
@@ -327,7 +328,7 @@ FolderWindow::Content::Content(AKNode *parent) noexcept : AKSolidColor(AKTheme::
     separator.enableDiminishOpacityOnInactive(true);
 
     // The toolbar's area, over everything else (added last): its shadow falls on the icons
-    toolbarShadowArea.setInputRegion(&empty);
+    toolbarShadowArea.setPassive();
     toolbarShadowArea.layout().setPositionType(YGPositionTypeAbsolute);
     toolbarShadowArea.layout().setPosition(YGEdgeTop, 0.f);
     toolbarShadowArea.layout().setPosition(YGEdgeLeft, 0.f);

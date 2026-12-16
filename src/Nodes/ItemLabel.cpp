@@ -23,9 +23,8 @@ ItemLabel::ItemLabel(AKNode *parent, Style style) noexcept :
     AKContainer(YGFlexDirectionColumn, false, parent),
     m_style(style)
 {
-    SkRegion empty;
-    setInputRegion(&empty);
-    m_frame.setInputRegion(&empty);
+    setPassive();
+    m_frame.setPassive();
     m_frame.setSizeMode(AKImageFrame::SizeMode::Fill);
     m_frame.layout().setWidthPercent(100.f);
     m_frame.layout().setHeightPercent(100.f);

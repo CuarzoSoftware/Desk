@@ -90,8 +90,6 @@ public:
     Title kind { "Kind", *this, Column::Kind };
     AKSolidColor bottomLine; // Separator below the titles
 
-protected:
-    void colorSchemeEvent(const CZColorSchemeEvent &e) override;
 
 private:
     Title *title(Column column) noexcept;

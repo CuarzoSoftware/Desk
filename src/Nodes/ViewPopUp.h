@@ -22,8 +22,6 @@ public:
 
     AKFontIcon icon { "grid_view", 16, this };
 
-protected:
-    void colorSchemeEvent(const CZColorSchemeEvent &e) override;
 
 private:
     void updateIcon() noexcept;

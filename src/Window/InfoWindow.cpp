@@ -5,7 +5,6 @@
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
 #include <CZ/Core/Events/CZWindowStateEvent.h>
-#include <CZ/Core/Events/CZColorSchemeEvent.h>
 #include <CZ/Core/Events/CZLayoutEvent.h>
 #include <CZ/Ream/RImage.h>
 #include <CZ/XDG/XDGDesktopEntry.h>
@@ -92,13 +91,12 @@ InfoWindow::InfoWindow(const DeskEntry &entry) noexcept : m_entry(entry)
     layout().setPadding(YGEdgeBottom, 4.f);
     setKeyboardFocusable(true);
 
-    const SkRegion empty;
     const SkFontStyle bold { SkFontStyle::kBold_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant };
 
     // Transparent: the background view shows the blur (or its fallback color)
     setColor(CZAdaptiveColor(0));
     setBlurMaterial(MBlurMaterial::Popover);
-    background.setInputRegion(&empty);
+    background.setPassive();
     background.setDisabledColor(AKTheme::WindowBackground);
     background.layout().setPositionType(YGPositionTypeAbsolute);
     background.layout().setPosition(YGEdgeLeft, 0.f);
@@ -115,7 +113,7 @@ InfoWindow::InfoWindow(const DeskEntry &entry) noexcept : m_entry(entry)
     titleBar.layout().setPadding(YGEdgeHorizontal, 10.f);
     titleBar.layout().setGap(YGGutterColumn, 8.f);
     windowButtons.layout().setFlexShrink(0.f);
-    titleBox.setInputRegion(&empty);
+    titleBox.setPassive();
     titleBox.layout().setFlex(1.f);
     titleBox.layout().setMinWidth(0.f);
     titleBox.layout().setJustifyContent(YGJustifyCenter);
@@ -124,7 +122,7 @@ InfoWindow::InfoWindow(const DeskEntry &entry) noexcept : m_entry(entry)
     title.setTextColor(AKTheme::WindowFrameText);
     title.setTruncates(true);
     title.layout().setFlexShrink(1.f);
-    titleSpacer.setInputRegion(&empty);
+    titleSpacer.setPassive();
     titleSpacer.layout().setFlexShrink(0.f);
     titleSpacer.layout().setWidth(3 * AKTheme::WindowButtonSize.width() + 2 * AKTheme::WindowButtonGap);
 
@@ -198,7 +196,7 @@ InfoWindow::InfoWindow(const DeskEntry &entry) noexcept : m_entry(entry)
         text->setTextStyle(hint);
         text->setTextColor(AKTheme::SecondaryLabel);
         text->setSelectable(false);
-        text->setInputRegion(&empty);
+        text->setPassive();
     }
 
     changeAllHint.layout().setMargin(YGEdgeTop, 6.f);
@@ -214,7 +212,7 @@ InfoWindow::InfoWindow(const DeskEntry &entry) noexcept : m_entry(entry)
 
     /* Preview */
 
-    previewImage.setInputRegion(&empty);
+    previewImage.setPassive();
     previewImage.layout().setHeight(PreviewSize);
     previewImage.layout().setFlexShrink(0.f);
     previewImage.layout().setMargin(YGEdgeTop, 4.f);
@@ -742,13 +740,7 @@ void InfoWindow::layoutEvent(const CZLayoutEvent &e)
 
 void InfoWindow::updateColors() noexcept
 {
-    appBox.setBackgroundColor(AKTheme::ControlFill.resolve(colorScheme()));
-}
-
-void InfoWindow::colorSchemeEvent(const CZColorSchemeEvent &e)
-{
-    MToplevel::colorSchemeEvent(e);
-    updateColors();
+    appBox.setBackgroundColor(AKTheme::ControlFill);
 }
 
 void InfoWindow::windowStateEvent(const CZWindowStateEvent &e)

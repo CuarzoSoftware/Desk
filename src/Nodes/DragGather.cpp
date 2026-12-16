@@ -11,7 +11,7 @@ DragGather::Flyer::Flyer(MSurface &parent) noexcept : MSubsurface(&parent)
     // Purely visual
     SkRegion empty;
     setCustomInputRegion(&empty);
-    frame.setInputRegion(&empty);
+    frame.setPassive();
     frame.setSizeMode(AKImageFrame::SizeMode::Fill);
     frame.layout().setWidthPercent(100.f);
     frame.layout().setHeightPercent(100.f);

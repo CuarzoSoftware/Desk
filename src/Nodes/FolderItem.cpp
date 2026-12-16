@@ -100,13 +100,7 @@ void FolderItem::setDropTarget(bool target) noexcept
 
 void FolderItem::updateSelectionColor() noexcept
 {
-    iconBox.setBackgroundColor(m_selected || m_dropTarget ? DESK_WINDOW_ICON_SELECTION.resolve(colorScheme()) : 0x00000000);
-}
-
-void FolderItem::colorSchemeEvent(const CZColorSchemeEvent &e)
-{
-    AKContainer::colorSchemeEvent(e);
-    updateSelectionColor();
+    iconBox.setBackgroundColor(m_selected || m_dropTarget ? DESK_WINDOW_ICON_SELECTION : CZAdaptiveColor(SK_ColorTRANSPARENT));
 }
 
 void FolderItem::updateImage() noexcept

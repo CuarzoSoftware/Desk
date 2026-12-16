@@ -5,9 +5,8 @@ IconView::IconView(AKNode *parent, const ABShadow &shadow) noexcept :
     AKContainer(YGFlexDirectionColumn, false, parent),
     m_shadow(shadow)
 {
-    SkRegion empty;
-    setInputRegion(&empty);
-    frame.setInputRegion(&empty);
+    setPassive();
+    frame.setPassive();
 
     // The pre-rendered image covers the icon plus the shadow margin around it (as a fraction of the
     // icon size, see Assets::shadowedIcon()).

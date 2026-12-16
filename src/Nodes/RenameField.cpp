@@ -2,7 +2,6 @@
 #include <Core/Log.h>
 #include <CZ/AK/AKTheme.h>
 #include <CZ/AK/AKScene.h>
-#include <CZ/Core/Events/CZColorSchemeEvent.h>
 
 using namespace skia::textlayout;
 
@@ -108,20 +107,14 @@ void RenameField::begin(const DeskEntry &entry, const SkIRect &box, std::functio
     editor.setKeyboardFocus(true);
 }
 
-void RenameField::colorSchemeEvent(const CZColorSchemeEvent &e)
-{
-    AKRoundSolidColor::colorSchemeEvent(e);
-    updateColors();
-}
-
 void RenameField::updateColors() noexcept
 {
     // The desktop label's look is always dark on white (over the wallpaper)
     if (m_style == Style::Label)
         return;
 
-    setBackgroundColor(AKTheme::WindowBackground.resolve(colorScheme()));
-    setStrokeColor(AKTheme::KeyboardFocusIndicator.resolve(colorScheme()));
+    setBackgroundColor(AKTheme::WindowBackground);
+    setStrokeColor(AKTheme::KeyboardFocusIndicator);
 }
 
 void RenameField::place(const SkIRect &box) noexcept

@@ -2,7 +2,6 @@
 #include <CZ/AK/AKTheme.h>
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
-#include <CZ/Core/Events/CZColorSchemeEvent.h>
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
 #include <CZ/Core/Events/CZPointerMoveEvent.h>
 #include <linux/input-event-codes.h>
@@ -32,9 +31,8 @@ FolderListHeader::Title::Title(const char *text, FolderListHeader &header, Colum
     divider(header, Previous(column), &box),
     label(text, &box)
 {
-    const SkRegion empty;
-    label.setInputRegion(&empty);
-    arrow.setInputRegion(&empty);
+    label.setPassive();
+    arrow.setPassive();
     box.layout().setAlignItems(YGAlignCenter);
     box.layout().setHeightPercent(100.f);
     box.layout().setFlexShrink(0.f);
@@ -68,8 +66,7 @@ FolderListHeader::Divider::Divider(FolderListHeader &header, Column column, AKNo
     layout().setAlignItems(YGAlignCenter);
     setCursor(CZCursorShape::ResizeColumn);
 
-    const SkRegion empty;
-    line.setInputRegion(&empty);
+    line.setPassive();
     line.layout().setWidth(1.f);
     line.layout().setHeight(14.f);
 }
@@ -154,8 +151,7 @@ FolderListHeader::FolderListHeader(SkScalar inset, AKNode *parent) noexcept :
     size.label.layout().setMarginAuto(YGEdgeLeft);
     size.box.layout().setPadding(YGEdgeRight, 16.f);
 
-    const SkRegion empty;
-    bottomLine.setInputRegion(&empty);
+    bottomLine.setPassive();
     bottomLine.layout().setPositionType(YGPositionTypeAbsolute);
     bottomLine.layout().setPosition(YGEdgeLeft, 0.f);
     bottomLine.layout().setPosition(YGEdgeBottom, 0.f);
@@ -213,14 +209,6 @@ void FolderListHeader::resize(Column column, Int32 newWidth, bool done) noexcept
     onColumnsResized.notify(m_columns, done);
 }
 
-void FolderListHeader::colorSchemeEvent(const CZColorSchemeEvent &e)
-{
-    AKSolidColor::colorSchemeEvent(e);
-
-    for (Title *t : { &name, &date, &size, &kind })
-        t->arrow.setColor(AKTheme::Label.resolve(colorScheme()));
-}
-
 FolderListHeader::Title *FolderListHeader::title(Column column) noexcept
 {
     switch (column)
@@ -245,7 +233,7 @@ void FolderListHeader::setSort(Column column, bool ascending) noexcept
         if (sorted)
         {
             t->arrow.setIconFromName(ascending ? "expand_less" : "expand_more");
-            t->arrow.setColor(AKTheme::Label.resolve(colorScheme()));
+            t->arrow.setColor(AKTheme::Label);
         }
     }
 }

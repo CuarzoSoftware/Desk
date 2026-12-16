@@ -144,7 +144,6 @@ public:
 protected:
     void windowStateEvent(const CZWindowStateEvent &e) override;
     void keyboardKeyEvent(const CZKeyboardKeyEvent &e) override;
-    void colorSchemeEvent(const CZColorSchemeEvent &e) override;
     void layoutEvent(const CZLayoutEvent &e) override;
 
 private:

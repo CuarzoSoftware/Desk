@@ -8,8 +8,7 @@ DeskItem::DeskItem(const DeskEntry &entry, Int32 iconSize, AKNode *parent) noexc
     m_entry(entry)
 {
     // Only the icon and the label's text take input (see updateLabelInput()).
-    SkRegion empty;
-    setInputRegion(&empty);
+    setPassive();
 
     layout().setPositionType(YGPositionTypeAbsolute);
     layout().setAlignItems(YGAlignCenter);

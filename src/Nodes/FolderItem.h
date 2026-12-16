@@ -61,7 +61,6 @@ public:
     ItemLabel label { this, ItemLabel::Style::Window };
 
 protected:
-    void colorSchemeEvent(const CZColorSchemeEvent &e) override;
 
 private:
     void updateImage() noexcept;

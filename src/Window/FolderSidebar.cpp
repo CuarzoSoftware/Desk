@@ -41,8 +41,7 @@ FolderSidebar::FolderSidebar(AKNode *parent) noexcept : MSidebar(parent)
     StyleTitle(locations);
 
     // The header's area, over the list (added last): its shadow falls on the rows
-    const SkRegion empty;
-    headerShadowArea.setInputRegion(&empty);
+    headerShadowArea.setPassive();
     headerShadowArea.layout().setPositionType(YGPositionTypeAbsolute);
     headerShadowArea.layout().setPosition(YGEdgeTop, 0.f);
     headerShadowArea.layout().setPosition(YGEdgeLeft, 0.f);
@@ -51,10 +50,11 @@ FolderSidebar::FolderSidebar(AKNode *parent) noexcept : MSidebar(parent)
     headerShadow.setStrength(0.6f); // Subtle, like Finder's
     headerShadow.showWhileScrolled(&list);
     setWidthRange(150.f, 320.f);
+    list.setKeyboardScrolling(false); // The arrow keys move the files' selection
     list.layout().setFlex(1.f);
 
     // A thin rounded line between the rows (see showInsertionLine())
-    insertionLine.setInputRegion(&empty);
+    insertionLine.setPassive();
     insertionLine.layout().setPositionType(YGPositionTypeAbsolute);
     insertionLine.layout().setPosition(YGEdgeLeft, 12.f);
     insertionLine.layout().setPosition(YGEdgeRight, 12.f);
@@ -285,18 +285,17 @@ void FolderSidebar::startDrag(const std::string &dir) noexcept
 
     // A rounded copy of the row: its icon and name
     const Look look { m_looks.contains(dir) ? m_looks[dir] : Look { fs::path(dir).filename().string(), "folder" } };
-    const CZColorScheme scheme { colorScheme() };
     m_dragIcon = std::make_unique<DragIcon>(m_dnd.get());
     auto &icon { *m_dragIcon };
     // Nearly opaque, like the sidebar without vibrancy
-    icon.box.setBackgroundColor(CZAdaptiveColor(0xF2E6E7E7, 0xF2323232).resolve(scheme));
+    icon.box.setBackgroundColor(CZAdaptiveColor(0xF2E6E7E7, 0xF2323232));
     icon.box.layout().setPositionType(YGPositionTypeAbsolute);
     icon.box.layout().setFlexDirection(YGFlexDirectionRow);
     icon.box.layout().setAlignItems(YGAlignCenter);
     icon.box.layout().setPadding(YGEdgeHorizontal, 8.f);
     icon.box.layout().setGap(YGGutterColumn, 6.f);
     icon.icon.setIconFromName(look.icon);
-    icon.icon.setColor(AKTheme::ControlAccent.resolve(scheme));
+    icon.icon.setColor(AKTheme::ControlAccent);
     icon.label.setText(look.name);
     icon.label.setFontSize(FontSize);
     icon.icon.setSize(IconSize);

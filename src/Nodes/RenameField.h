@@ -54,8 +54,6 @@ public:
     /// Renamed: its new key (e.g. to select it again).
     std::function<void(const std::string &key)> onRenamed;
 
-protected:
-    void colorSchemeEvent(const CZColorSchemeEvent &e) override;
 
 private:
     void end() noexcept;

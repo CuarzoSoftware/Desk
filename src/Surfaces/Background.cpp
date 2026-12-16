@@ -83,9 +83,8 @@ Background::Background(MScreen &screen) noexcept :
         node->layout().setHeightPercent(100.f);
     }
 
-    SkRegion empty;
-    picture.setInputRegion(&empty);
-    icons.setInputRegion(&empty);
+    picture.setPassive();
+    icons.setPassive();
     picture.setAlignment(CZAlignCenter);
 
     auto *desk { GetDesk() };
@@ -495,8 +494,7 @@ void Background::animateOpening(DeskItem &item) noexcept
 
     // A copy of the icon, above everything (from where it is, in this node's coordinates)
     auto node { std::make_shared<AKImage>(image, this) };
-    const SkRegion empty;
-    node->setInputRegion(&empty);
+    node->setPassive();
     node->layout().setPositionType(YGPositionTypeAbsolute);
 
     const SkIRect &origin { worldRect() };

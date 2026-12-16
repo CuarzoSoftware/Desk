@@ -2,15 +2,14 @@
 
 SelectionBox::SelectionBox(AKNode *parent) noexcept : AKContainer(YGFlexDirectionColumn, false, parent)
 {
-    SkRegion empty;
-    setInputRegion(&empty);
+    setPassive();
     layout().setPositionType(YGPositionTypeAbsolute);
     setVisible(false);
 
     // The fill inside the border, then the four 1 pt edges.
     for (AKSolidColor *node : { &m_fill, &m_top, &m_bottom, &m_left, &m_right })
     {
-        node->setInputRegion(&empty);
+        node->setPassive();
         node->layout().setPositionType(YGPositionTypeAbsolute);
     }
 

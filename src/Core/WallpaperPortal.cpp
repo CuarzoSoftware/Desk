@@ -225,8 +225,7 @@ void WallpaperPortal::showPreview(sd_bus_message *m, const std::string &handle, 
 
     // The picture (decoded in the background: shown once ready, see the constructor)
     auto &preview { dialog.own(std::make_unique<AKImageFrame>(&dialog.content)) };
-    const SkRegion empty;
-    preview.setInputRegion(&empty);
+    preview.setPassive();
     preview.setSizeMode(AKImageFrame::SizeMode::Contain);
     preview.layout().setWidth(PreviewWidth);
     preview.layout().setHeight(PreviewHeight);

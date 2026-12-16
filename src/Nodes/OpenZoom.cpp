@@ -22,7 +22,7 @@ OpenZoom::OpenZoom(MSurface &parent, std::shared_ptr<RImage> image, const SkRect
     // Purely visual
     SkRegion empty;
     setCustomInputRegion(&empty);
-    m_frame.setInputRegion(&empty);
+    m_frame.setPassive();
     m_frame.setSizeMode(AKImageFrame::SizeMode::Contain); // Thumbnails keep their aspect, centered like in their cell
     m_frame.layout().setWidthPercent(100.f);
     m_frame.layout().setHeightPercent(100.f);

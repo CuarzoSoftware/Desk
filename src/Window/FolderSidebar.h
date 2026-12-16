@@ -66,8 +66,7 @@ public:
     CZ::AKSidebarSection &locations { list.addSection("Locations") };
 
     // Under the window buttons: shown while the list is scrolled under them
-    CZ::AKContainer headerShadowArea { YGFlexDirectionColumn, false, this };
-    CZ::AKEdgeShadow headerShadow { CZEdgeBottom, &headerShadowArea };
+    CZ::AKEdgeShadow headerShadow { CZEdgeBottom, this };
 
     // Where favorites go (dropped or reordered), over the rows
     CZ::AKSolidColor insertionLine { CZ::AKTheme::ControlAccent, this };

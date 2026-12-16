@@ -292,9 +292,7 @@ FolderWindow::Content::Content(AKNode *parent) noexcept : AKSolidColor(AKTheme::
     // At the right (like Finder's): Empty (the trash only), then Grid or List
     toolbarSpacer.setPassive();
     toolbarSpacer.layout().setFlex(1.f);
-    emptyTrash.setBackgroundColor(AKTheme::SystemRed); // Destructive
-    emptyTrash.setContentColor(AKTheme::White);
-    emptyTrash.setAutoContentColor(false);
+    emptyTrash.setStyle(AKButton::Style::Destructive);
     emptyTrash.layout().setFlexShrink(0.f);
     emptyTrash.layout().setMargin(YGEdgeRight, 8.f);
     emptyTrash.setVisible(false);
@@ -328,12 +326,7 @@ FolderWindow::Content::Content(AKNode *parent) noexcept : AKSolidColor(AKTheme::
     separator.enableDiminishOpacityOnInactive(true);
 
     // The toolbar's area, over everything else (added last): its shadow falls on the icons
-    toolbarShadowArea.setPassive();
-    toolbarShadowArea.layout().setPositionType(YGPositionTypeAbsolute);
-    toolbarShadowArea.layout().setPosition(YGEdgeTop, 0.f);
-    toolbarShadowArea.layout().setPosition(YGEdgeLeft, 0.f);
-    toolbarShadowArea.layout().setWidthPercent(100.f);
-    toolbarShadowArea.layout().setHeight(MSidebar::HeaderHeight);
+    toolbarShadow.setHeaderSize(MSidebar::HeaderHeight);
     toolbarShadow.setStrength(0.6f); // Subtle, like Finder's
 }
 
@@ -940,7 +933,7 @@ void FolderWindow::setListView(bool list) noexcept
         layoutNameColumn();
 
     // The shadows follow the view shown (below the list's titles in the list)
-    content.toolbarShadowArea.layout().setHeight(MSidebar::HeaderHeight + (list ? DESK_LIST_HEADER_HEIGHT : 0));
+    content.toolbarShadow.setHeaderSize(MSidebar::HeaderHeight + (list ? DESK_LIST_HEADER_HEIGHT : 0));
     content.toolbarShadow.showWhileScrolled(&view());
 
     // The selection in view

@@ -216,8 +216,7 @@ public:
         AKEdgeShadow separator { CZEdgeLeft, this }; // Over the sidebar's trailing edge
 
         // Under the toolbar, above the icons: shown while they're scrolled under it (like Finder)
-        AKContainer toolbarShadowArea { YGFlexDirectionColumn, false, this };
-        AKEdgeShadow toolbarShadow { CZEdgeBottom, &toolbarShadowArea };
+        AKEdgeShadow toolbarShadow { CZEdgeBottom, this };
 
         // Over the name being edited (see renameSelection()), one per view
         RenameField gridRenameField { this, RenameField::Style::Grid };

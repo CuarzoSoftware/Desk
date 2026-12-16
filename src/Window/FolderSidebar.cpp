@@ -41,12 +41,7 @@ FolderSidebar::FolderSidebar(AKNode *parent) noexcept : MSidebar(parent)
     StyleTitle(locations);
 
     // The header's area, over the list (added last): its shadow falls on the rows
-    headerShadowArea.setPassive();
-    headerShadowArea.layout().setPositionType(YGPositionTypeAbsolute);
-    headerShadowArea.layout().setPosition(YGEdgeTop, 0.f);
-    headerShadowArea.layout().setPosition(YGEdgeLeft, 0.f);
-    headerShadowArea.layout().setWidthPercent(100.f);
-    headerShadowArea.layout().setHeight(HeaderHeight);
+    headerShadow.setHeaderSize(HeaderHeight);
     headerShadow.setStrength(0.6f); // Subtle, like Finder's
     headerShadow.showWhileScrolled(&list);
     setWidthRange(150.f, 320.f);

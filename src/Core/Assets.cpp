@@ -2,6 +2,7 @@
 #include <Core/Desk.h>
 #include <Core/Log.h>
 #include <Core/Thumbnails.h>
+#include <CZ/AK/AKPicture.h>
 #include <CZ/Ream/RCore.h>
 #include <CZ/Ream/RDevice.h>
 #include <CZ/Ream/RImage.h>
@@ -239,79 +240,7 @@ bool Assets::HasPreview(const std::string &mimeType) noexcept
 
 std::shared_ptr<RImage> Assets::decode(const fs::path &path, const std::function<SkISize(SkISize)> &sizeFor) noexcept
 {
-    if (m_format.format() == 0)
-        return {};
-
-    auto data { SkData::MakeFromFileName(path.c_str()) };
-
-    if (!data)
-        return {};
-
-    auto codec { SkCodec::MakeFromData(data) };
-
-    if (!codec)
-        return {};
-
-    const SkEncodedOrigin origin { codec->getOrigin() };
-    const bool swapped { SkEncodedOriginSwapsWidthHeight(origin) };
-    const SkISize encoded { codec->dimensions() };
-    const SkISize oriented { swapped ? SkISize::Make(encoded.height(), encoded.width()) : encoded };
-    const SkISize target { sizeFor(oriented) };
-
-    if (target.isEmpty())
-        return {};
-
-    // Let the codec downscale while decoding when it can (JPEG does 1/2, 1/4, 1/8), staying at
-    // least as big as the target.
-    const float ratio { std::max(float(target.width()) / oriented.width(), float(target.height()) / oriented.height()) };
-    SkISize decodeSize { encoded };
-
-    if (ratio < 1.f)
-    {
-        const SkISize scaled { codec->getScaledDimensions(ratio) };
-        const SkISize scaledOriented { swapped ? SkISize::Make(scaled.height(), scaled.width()) : scaled };
-
-        if (scaledOriented.width() >= target.width() && scaledOriented.height() >= target.height())
-            decodeSize = scaled;
-    }
-
-    SkBitmap decoded;
-
-    if (!decoded.tryAllocPixels(codec->getInfo().makeDimensions(decodeSize).makeColorType(kRGBA_8888_SkColorType).makeAlphaType(kPremul_SkAlphaType)))
-        return {};
-
-    const auto result { codec->getPixels(decoded.pixmap()) };
-
-    if (result != SkCodec::kSuccess && result != SkCodec::kIncompleteInput && result != SkCodec::kErrorInInput)
-        return {};
-
-    // Orient and scale with mipmapped linear filtering (smooth downscaling).
-    SkBitmap final;
-
-    if (!final.tryAllocPixels(SkImageInfo::Make(target, kRGBA_8888_SkColorType, kPremul_SkAlphaType)))
-        return {};
-
-    SkCanvas canvas { final };
-    canvas.clear(SK_ColorTRANSPARENT);
-    canvas.scale(float(target.width()) / oriented.width(), float(target.height()) / oriented.height());
-
-    if (origin != kDefault_SkEncodedOrigin)
-    {
-        // Maps the encoded image to the oriented space (at the encoded resolution).
-        canvas.concat(SkEncodedOriginToMatrix(origin, encoded.width(), encoded.height()));
-    }
-
-    canvas.scale(float(encoded.width()) / decodeSize.width(), float(encoded.height()) / decodeSize.height());
-
-    auto image { decoded.asImage() };
-    canvas.drawImage(image.get(), 0.f, 0.f, SkSamplingOptions(SkFilterMode::kLinear, SkMipmapMode::kLinear));
-
-    RPixelBufferInfo info {};
-    info.pixels = static_cast<UInt8*>(final.getPixels());
-    info.stride = UInt32(final.rowBytes());
-    info.format = m_format.format();
-    info.size = target;
-    return RImage::MakeFromPixels(info, m_format);
+    return AKPicture::MakeImage(AKPicture::DecodeFile(path, sizeFor));
 }
 
 std::shared_ptr<RImage> Assets::thumbnail(const fs::path &path, Int32 maxSize, const std::string &mimeType) noexcept

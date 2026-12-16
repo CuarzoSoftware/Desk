@@ -185,15 +185,11 @@ FilePicker::FilePicker(Options options, std::function<void(std::optional<Result>
     acceptButton.textNode().setText(!m_options.acceptLabel.empty() ? m_options.acceptLabel :
                                     saving ? "Save" : m_options.kind == Kind::SaveFiles || m_options.directory ? "Select" : "Open");
     // The default button with the accent color, the others light gray
-    acceptButton.setBackgroundColor(AKTheme::ControlAccent);
-    acceptButton.setContentColor(AKTheme::White);
-    acceptButton.setAutoContentColor(false);
+    acceptButton.setStyle(AKButton::Style::Accent);
 
     for (AKButton *button : { &newFolderButton, &cancelButton })
     {
-        button->setBackgroundColor(CZAdaptiveColor(0xFFEDEDED, 0xFF3A3A3C));
-        button->setContentColor(AKTheme::ControlText);
-        button->setAutoContentColor(false);
+        button->setStyle(AKButton::Style::Secondary);
     }
     acceptButton.onClick.subscribe(this, [this](const auto &){ accept(); });
     cancelButton.onClick.subscribe(this, [this](const auto &){ cancel(); });

@@ -1,5 +1,6 @@
 #include <Window/InfoWindow.h>
 #include <Core/Log.h>
+#include <CZ/AK/AKPicture.h>
 #include <CZ/AK/AKTheme.h>
 #include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZKeymap.h>
@@ -171,9 +172,7 @@ InfoWindow::InfoWindow(const DeskEntry &entry) noexcept : m_entry(entry)
     changeAll.layout().setHeight(24.f);
     changeAll.layout().setMinWidth(96.f);
     changeAll.textNode().setFontSize(12.f);
-    changeAll.setBackgroundColor(AKTheme::ControlFill);
-    changeAll.setContentColor(AKTheme::ControlText);
-    changeAll.setAutoContentColor(false);
+    changeAll.setStyle(AKButton::Style::Secondary);
     changeAll.onClick.subscribe(this, [this](const auto &){ applyDefaultApp(); });
 
     /* Preview */
@@ -365,16 +364,8 @@ void InfoWindow::refresh() noexcept
 
         // Pictures: read from their header
         if (!isFolder() && (Assets::HasThumbnail(m_entry.mimeType)))
-            if (auto stream { SkStream::MakeFromFile(path.c_str()) })
-                if (auto codec { SkCodec::MakeFromStream(std::move(stream)) })
-                {
-                    SkISize dimensions { codec->dimensions() };
-
-                    if (SkEncodedOriginSwapsWidthHeight(codec->getOrigin()))
-                        dimensions = SkISize::Make(dimensions.height(), dimensions.width());
-
-                    addInfo("Dimensions:", std::to_string(dimensions.width()) + " × " + std::to_string(dimensions.height()));
-                }
+            if (const SkISize size { AKPicture::FileSize(path) }; !size.isEmpty())
+                addInfo("Dimensions:", std::to_string(size.width()) + " × " + std::to_string(size.height()));
 
         std::error_code ec;
 

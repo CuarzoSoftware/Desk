@@ -2,6 +2,7 @@
 #define FOLDERLISTHEADER_H
 
 #include <Core/Types.h>
+#include <CZ/AK/Nodes/AKDragHandle.h>
 #include <CZ/AK/Nodes/AKSolidColor.h>
 #include <CZ/AK/Nodes/AKContainer.h>
 #include <CZ/AK/Nodes/AKText.h>
@@ -54,24 +55,14 @@ public:
 
     // The line at the left edge of a title, inside a wider area that can be dragged (reaching into
     // the gap before it)
-    class Divider final : public AKContainer
+    class Divider final : public AKDragHandle
     {
     public:
         Divider(FolderListHeader &header, Column column, AKNode *parent) noexcept;
         FolderListHeader &header;
         const Column column; // The one it resizes (at its left)
         AKSolidColor line { AKTheme::Separator, this };
-        ~Divider() noexcept;
-
-        /// Ends a drag (resizing): the pointer grab is released. @p done: the width is final.
-        void endDrag(bool done = true) noexcept;
-        bool dragging() const noexcept { return m_dragging; }
-    protected:
-        void pointerButtonEvent(const CZPointerButtonEvent &e) override;
-        void pointerMoveEvent(const CZPointerMoveEvent &e) override;
     private:
-        bool m_dragging { false };
-        SkScalar m_startX { 0.f };
         Int32 m_startWidth { 0 };
     };
 

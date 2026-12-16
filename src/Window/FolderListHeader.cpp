@@ -54,7 +54,7 @@ FolderListHeader::Title::Title(const char *text, FolderListHeader &header, Colum
 }
 
 FolderListHeader::Divider::Divider(FolderListHeader &header, Column column, AKNode *parent) noexcept :
-    AKContainer(YGFlexDirectionRow, false, parent),
+    AKDragHandle(Axis::Horizontal, parent),
     header(header),
     column(column)
 {
@@ -64,71 +64,28 @@ FolderListHeader::Divider::Divider(FolderListHeader &header, Column column, AKNo
     layout().setMargin(YGEdgeLeft, -DividerOutside);
     layout().setJustifyContent(YGJustifyCenter);
     layout().setAlignItems(YGAlignCenter);
-    setCursor(CZCursorShape::ResizeColumn);
+
+    onBegin.subscribe(this, [this]{
+        DeskListColumns columns { this->header.m_columns };
+        m_startWidth = this->header.width(columns, this->column);
+    });
+
+    // Its column is at its left: dragging it right widens it
+    onDrag.subscribe(this, [this](SkScalar distance){ this->header.resize(this->column, m_startWidth + Int32(std::round(distance)), false); });
+    onEnd.subscribe(this, [this]{
+        DeskListColumns columns { this->header.m_columns };
+        this->header.resize(this->column, this->header.width(columns, this->column), true);
+    });
 
     line.setPassive();
     line.layout().setWidth(1.f);
     line.layout().setHeight(14.f);
 }
 
-void FolderListHeader::Divider::pointerButtonEvent(const CZPointerButtonEvent &e)
-{
-    AKContainer::pointerButtonEvent(e);
-
-    if (e.button != BTN_LEFT)
-        return;
-
-    if (e.pressed)
-    {
-        // Followed while the button is held, even outside it
-        m_dragging = true;
-        m_startX = AKApp::Get()->pointer().pos().x();
-        DeskListColumns columns { header.m_columns };
-        m_startWidth = header.width(columns, column);
-
-        if (scene())
-            scene()->setPointerGrab(this);
-    }
-    else
-        endDrag();
-}
-
-FolderListHeader::Divider::~Divider() noexcept
-{
-    endDrag(false);
-}
-
-void FolderListHeader::Divider::endDrag(bool done) noexcept
-{
-    if (!m_dragging)
-        return;
-
-    // Released (the node under the pointer gets its cursor back right away, see AKScene::setPointerGrab())
-    m_dragging = false;
-
-    if (scene() && scene()->pointerGrab() == this)
-        scene()->setPointerGrab(nullptr);
-
-    if (!done)
-        return;
-
-    DeskListColumns columns { header.m_columns };
-    header.resize(column, header.width(columns, column), true);
-}
-
 void FolderListHeader::endResize() noexcept
 {
     for (Title *t : { &date, &size, &kind })
-        t->divider.endDrag();
-}
-
-void FolderListHeader::Divider::pointerMoveEvent(const CZPointerMoveEvent &e)
-{
-    AKContainer::pointerMoveEvent(e);
-
-    // Its column is at its left: dragging it right widens it
-    if (m_dragging)
-        header.resize(column, m_startWidth + Int32(std::round(AKApp::Get()->pointer().pos().x() - m_startX)), false);
+        t->divider.stop();
 }
 
 FolderListHeader::FolderListHeader(SkScalar inset, AKNode *parent) noexcept :

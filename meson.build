@@ -37,6 +37,7 @@ executable(
     'cz-desk',
     sources : run_command('find', './src', '-type', 'f', '-name', '*[.cpp,.c]', check : false).stdout().strip().split('\n'),
     include_directories: ['./src'],
+    cpp_args : ['-DAPP_VERSION="' + meson.project_version() + '"'],
     dependencies : [
         cz_core_dep,
         cz_skia_dep,

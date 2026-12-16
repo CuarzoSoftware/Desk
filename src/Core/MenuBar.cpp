@@ -2,6 +2,7 @@
 #include <Core/Desk.h>
 #include <Core/Log.h>
 #include <Surfaces/Background.h>
+#include <CZ/Marco/Roles/MAboutWindow.h>
 #include <CZ/Heaven/Client/HNClient.h>
 #include <CZ/Heaven/Client/HNTopbar.h>
 #include <CZ/Heaven/Client/HNMenu.h>
@@ -134,6 +135,8 @@ MenuBar::MenuBar() noexcept
     addDivider(m_go.get());
     addAction(m_go.get(), "Trash", "", [desk]{ desk->openTrash(); });
 
+    m_client->onAbout.subscribe(this, [this]{ openAbout(); });
+
     // The app menu's Quit doesn't apply: the desktop is always there (like Finder by default).
     m_client->onQuit.subscribe(this, [this]{
         // A file chooser's cancels it (see WindowMenuBar)
@@ -151,6 +154,30 @@ MenuBar::MenuBar() noexcept
 }
 
 MenuBar::~MenuBar() noexcept = default;
+
+void MenuBar::openAbout() noexcept
+{
+    // A file chooser's menus show the name of the app it's for (see WindowMenuBar): not about Desk
+    if (m_client->name() != "Desk")
+        return;
+
+    if (!m_about)
+        m_about = std::make_unique<MAboutWindow>(MAboutWindow::Info {
+            .name = "Desk",
+            .version = APP_VERSION,
+            .description = "The desktop: its background, its icons, and windows to browse and organize your files.",
+            .details = {
+                { "Developer", "Eduardo Hopperdietzel" },
+                { "Contact", "ehopperdietzel@gmail.com", "mailto:ehopperdietzel@gmail.com" },
+                { "Source Code", "github.com/CuarzoSoftware/Desk", "https://github.com/CuarzoSoftware/Desk" },
+                { "Report a Bug", "Issues on GitHub", "https://github.com/CuarzoSoftware/Desk/issues" },
+                { "License", "GNU LGPL 2.1", "https://github.com/CuarzoSoftware/Desk/blob/main/LICENSE" },
+                { "Part of", "Cuarzo Desktop", "https://github.com/CuarzoSoftware/Cuarzo" } },
+            .copyright = "Copyright © 2026 Eduardo Hopperdietzel",
+            .icon = "system-file-manager" });
+
+    m_about->open(m_client->activationToken());
+}
 
 void MenuBar::activate() noexcept
 {

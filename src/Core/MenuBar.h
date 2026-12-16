@@ -4,6 +4,7 @@
 #include <Core/Types.h>
 #include <Core/Settings.h>
 #include <CZ/Heaven/Heaven.h>
+#include <CZ/Marco/Marco.h>
 #include <CZ/Core/CZObject.h>
 #include <filesystem>
 #include <functional>
@@ -40,6 +41,10 @@ public:
     bool shortcut(UInt32 key, bool shift) noexcept;
 
 private:
+    /// Shows the "About Desk" window (the bar's "About" item, in the menu with the app's name).
+    void openAbout() noexcept;
+    std::unique_ptr<CZ::MAboutWindow> m_about;
+
     using Action = std::function<void()>;
 
     std::shared_ptr<CZ::HNClientAPI::HNAction> addAction(CZ::HNClientAPI::HNObject *menu, const std::string &title,

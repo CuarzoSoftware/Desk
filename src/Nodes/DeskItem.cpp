@@ -64,7 +64,6 @@ void DeskItem::setSelected(bool selected) noexcept
         return;
 
     m_selected = selected;
-    GetDesk()->selectionChanged();
     iconBox.setBackgroundColor(selected || m_dropTarget ? DESK_ICON_SELECTION : 0x00000000);
     label.setSelected(selected);
     updateLabelInput();

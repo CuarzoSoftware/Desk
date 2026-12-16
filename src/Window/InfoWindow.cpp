@@ -3,7 +3,6 @@
 #include <Core/Log.h>
 #include <CZ/AK/AKPicture.h>
 #include <CZ/AK/AKTheme.h>
-#include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
 #include <CZ/Core/Events/CZWindowStateEvent.h>
@@ -58,12 +57,6 @@ static std::string FullDate(std::time_t time) noexcept
 static std::string SizeText(UInt64 bytes, UInt64 onDisk) noexcept
 {
     return GroupDigits(bytes) + (bytes == 1 ? " byte (" : " bytes (") + Desk::FormatBytes(onDisk) + " on disk)";
-}
-
-static bool CtrlHeld() noexcept
-{
-    auto keymap { CZCore::Get()->keymap() };
-    return keymap && (keymap->pressedKeys().contains(KEY_LEFTCTRL) || keymap->pressedKeys().contains(KEY_RIGHTCTRL));
 }
 
 /// Read & Write, Read only, Write only, No Access (the choices of a privilege pop-up) for rwx bits.
@@ -559,7 +552,6 @@ void InfoWindow::applyDefaultApp() noexcept
     GetDesk()->xdgkit->mimeDatabase().reload();
     m_apps.clear();
     updateOpenWith();
-    GetDesk()->selectionChanged(); // The menus' Open With lists
 }
 
 /* --------------------------------------- Permissions --------------------------------------- */
@@ -713,6 +705,6 @@ void InfoWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
 {
     MPanelWindow::keyboardKeyEvent(e);
 
-    if (e.isPressed && e.code == KEY_W && CtrlHeld())
+    if (e.isPressed && e.code == KEY_W && CZKeymap::CtrlHeld())
         setMapped(false); // Destroyed by Desk
 }

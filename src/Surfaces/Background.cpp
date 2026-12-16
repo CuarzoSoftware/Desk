@@ -6,11 +6,11 @@
 #include <Surfaces/Background.h>
 #include <Core/Desk.h>
 #include <Core/Log.h>
+#include <Core/MenuBar.h>
 #include <CZ/Marco/MScreen.h>
 #include <CZ/XDG/XDGDesktopEntry.h>
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
-#include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/CZTime.h>
 #include <CZ/Core/CZEase.h>
@@ -183,7 +183,6 @@ void Background::rebuildItems() noexcept
     if (!m_showsIcons)
     {
         m_items.clear();
-        GetDesk()->selectionChanged();
         return;
     }
 
@@ -210,7 +209,6 @@ void Background::rebuildItems() noexcept
 
     m_items = std::move(items);
     layoutItems();
-    GetDesk()->selectionChanged(); // Selected items may be gone
 }
 
 void Background::updateGrid() noexcept
@@ -531,7 +529,6 @@ void Background::copySelection(bool cut) noexcept
             files.emplace_back(e->path);
 
     GetDesk()->copyFiles(files, cut);
-    GetDesk()->selectionChanged(); // Paste enabled in the menus
 }
 
 void Background::trashSelection() noexcept
@@ -539,21 +536,9 @@ void Background::trashSelection() noexcept
     GetDesk()->trash(selectedEntries());
 }
 
-bool Background::CtrlHeld() noexcept
-{
-    auto keymap { CZCore::Get()->keymap() };
-    return keymap && (keymap->pressedKeys().contains(KEY_LEFTCTRL) || keymap->pressedKeys().contains(KEY_RIGHTCTRL));
-}
-
-bool Background::ShiftHeld() noexcept
-{
-    auto keymap { CZCore::Get()->keymap() };
-    return keymap && (keymap->pressedKeys().contains(KEY_LEFTSHIFT) || keymap->pressedKeys().contains(KEY_RIGHTSHIFT));
-}
-
 bool Background::CtrlOrShiftHeld() noexcept
 {
-    return CtrlHeld() || ShiftHeld();
+    return CZKeymap::CtrlHeld() || CZKeymap::ShiftHeld();
 }
 
 /* ------------------------------------------ Input ------------------------------------------ */
@@ -764,9 +749,8 @@ void Background::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
         clearSelection();
         break;
     default:
-        // The menu bar's shortcuts (⌃ = Ctrl).
-        if (CtrlHeld())
-            GetDesk()->shortcut(e.code, ShiftHeld());
+        if (GetDesk()->menuBar)
+            GetDesk()->menuBar->commands.handleKey(e);
         break;
     }
 }
@@ -1024,7 +1008,6 @@ void Background::dropped(MDNDOffer &offer, const SkPoint &pos) noexcept
                 GetDesk()->setPosition(i->key(), &i->cell);
 
             GetDesk()->settings.sortBy = Settings::SortBy::Custom;
-            GetDesk()->selectionChanged(); // Refresh the menus' checks
         }
 
         // Move every dragged item by the same number of cells as the grabbed one.
@@ -1162,7 +1145,7 @@ void Background::openItemsMenu(const CZPointerButtonEvent &event) noexcept
 
                 menu.addAction("Open With " + apps[i]->name, [key = first->key, app = apps[i]]{
                     if (const DeskEntry *e { GetDesk()->entry(key) })
-                        GetDesk()->openWith(*e, *app);
+                        GetDesk()->openWith(*e, app);
                 });
                 shown++;
             }

@@ -17,7 +17,7 @@
 #include <Nodes/FolderListRow.h>
 #include <Window/FolderListHeader.h>
 #include <Nodes/RenameField.h>
-#include <Window/WindowMenuBar.h>
+#include <CZ/Marco/MCommands.h>
 #include <Nodes/SelectionBox.h>
 #include <Nodes/DragStack.h>
 #include <Nodes/DragGather.h>
@@ -89,7 +89,7 @@ class FileSearch;
  *
  * In Mode::Picker it's the base of the file chooser (see FilePicker): the same sidebar, toolbar and
  * views, but nothing that changes files (no drag & drop, renaming, trash, cut/copy/paste or context
- * menus besides New Folder and Show Hidden Files), no menus in the menu bar, and a subclass decides
+ * menus besides New Folder and Show Hidden Files), other menus in the menu bar, and a subclass decides
  * which files are shown (showsEntry()), whether several can be selected (allowsMultipleSelection())
  * and what opening the selection does (openSelection()).
  */
@@ -223,10 +223,12 @@ public:
         RenameField listRenameField { this, RenameField::Style::List };
     } content { this };
 
+    /// Its menus in the global menu bar, shown while it's active, and their shortcuts.
+    MCommands commands { this };
+
 protected:
-    /// Makes its menus in the global menu bar (see WindowMenuBar). Folder windows' are made on
-    /// construction, a file chooser's once its options are known (by FilePicker).
-    void makeMenus() noexcept;
+    /// Adds the View and Go menus to @p menus (the same in folder windows and file choosers).
+    void addViewAndGo(std::vector<MCommands::Menu> &menus) noexcept;
 
     /// A key of the name being edited (see renameSelection()): typed in it, or the Enter/Escape that
     /// just closed it (the press reaches the window after the field). Not for the window's shortcuts.
@@ -489,9 +491,8 @@ private:
     // Opening animations (see animateOpening()), destroyed once finished
     std::vector<std::unique_ptr<OpenZoom>> m_openZooms;
 
-    // Its menus in the global menu bar, shown while it's active (see WindowMenuBar)
-    std::unique_ptr<WindowMenuBar> m_menus;
-    void menusChanged() noexcept { if (m_menus) m_menus->scheduleUpdate(); stateChanged(); }
+    /// Its commands (see FolderWindowMenus.cpp). A file chooser's are FilePicker's.
+    void makeMenus() noexcept;
 };
 
 #endif // FOLDERWINDOW_H

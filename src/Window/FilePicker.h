@@ -57,6 +57,7 @@ public:
     struct Options
     {
         Kind kind { Kind::Open };
+        std::string appId;              ///< The app it's for (empty: Desk): it counts as its window
         std::string title;              ///< Of the window
         std::string acceptLabel;        ///< Empty: Open, Select or Save
         bool multiple { false };        ///< Several files can be chosen (opening)
@@ -135,6 +136,9 @@ private:
     /// Asks before replacing @p existing (then finishes with @p files).
     void confirmReplace(const std::vector<std::filesystem::path> &existing, std::vector<std::filesystem::path> files) noexcept;
     void finish(std::optional<std::vector<std::filesystem::path>> files) noexcept;
+
+    /// The dialog's commands, named after the app (see FolderWindowMenus.cpp).
+    void makeMenus() noexcept;
 
     Options m_options;
     std::function<void(std::optional<Result>)> m_done;

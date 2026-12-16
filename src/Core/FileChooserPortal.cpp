@@ -452,6 +452,10 @@ int FileChooserPortal::show(sd_bus_message *m, FilePicker::Kind kind) noexcept
     if (r < 0)
         Log(CZWarning, CZLN, "Can't export the request {}: {}", handle, strerror(-r));
 
+    // The app's dialog (like an Open panel on macOS): the dock counts it as the app's window and
+    // Crystals shows the app's menus while it's active (even if the app has no window yet)
+    options.appId = appId;
+
     Request *raw { &request };
     request.picker = std::make_unique<FilePicker>(std::move(options), [this, raw](std::optional<FilePicker::Result> result){
         // Its last folder: where the next one of the app starts
@@ -464,11 +468,6 @@ int FileChooserPortal::show(sd_bus_message *m, FilePicker::Kind kind) noexcept
     // Over the app's window (an exported xdg-foreign handle)
     if (const std::string_view p { parent }; p.starts_with("wayland:"))
         request.picker->setForeignParent(std::string(p.substr(8)));
-
-    // The app's dialog (like an Open panel on macOS): the dock counts it as the app's window and
-    // Crystals shows the app's menus while it's active (even if the app has no window yet)
-    if (appId[0])
-        request.picker->setAppId(appId);
 
     request.picker->setMapped(true);
     request.picker->focusInitial();

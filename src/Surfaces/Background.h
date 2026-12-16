@@ -112,8 +112,6 @@ private:
     void openDesktopMenu(const CZPointerButtonEvent &event) noexcept;
 
     static bool CtrlOrShiftHeld() noexcept;
-    static bool CtrlHeld() noexcept;
-    static bool ShiftHeld() noexcept;
 
     SkISize m_size {};
     bool m_showsIcons { false };

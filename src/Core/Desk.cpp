@@ -1,4 +1,5 @@
 #include <sys/stat.h>
+#include <CZ/Marco/MApp.h>
 #include <CZ/Core/Utils/CZProcess.h>
 #include <Core/Desk.h>
 #include <Core/FileChooserPortal.h>
@@ -87,9 +88,6 @@ Desk::Desk() noexcept
     for (MScreen *s : marco->screens())
         onScreenPlugged(*s);
 
-    m_menuTimer = std::make_unique<CZTimer>([this](CZTimer *){ if (menuBar) menuBar->update(); });
-    onBackgroundChanged.subscribe(this, [this]{ selectionChanged(); });
-    onIconsChanged.subscribe(this, [this]{ selectionChanged(); });
     menuBar = std::make_unique<MenuBar>();
     initBus();
 }
@@ -134,7 +132,6 @@ void Desk::onScreenUnplugged(MScreen &screen) noexcept
     screen.userData = nullptr;
     Log(CZInfo, CZLN, "Screen unplugged: {}", screen.props().name);
     delete background; // Also clears it as the active / drag source desktop (weak references)
-    selectionChanged();  // The menus now act on another desktop
 }
 
 void Desk::loadTopbarScale() noexcept
@@ -193,12 +190,13 @@ void Desk::windowDeactivated() noexcept
     // Later: the next window may be activated right after (its menus then). Owned: never after Desk.
     if (!m_deactivatedTimer)
         m_deactivatedTimer = std::make_unique<CZTimer>([this](CZTimer*){
-            for (const auto &w : m_windows)
-                if (w && w->activated())
+            // Folder windows and file choosers: theirs are shown
+            for (MSurface *surface : marco->surfaces())
+                if (auto *w { dynamic_cast<FolderWindow*>(surface) }; w && w->activated())
                     return;
 
             if (menuBar)
-                menuBar->activate();
+                menuBar->commands.activate();
         });
 
     m_deactivatedTimer->start(0);
@@ -208,7 +206,7 @@ void Desk::setActiveBackground(Background *background) noexcept
 {
     // The desktop's menus in the menu bar (a window's may have been shown)
     if (menuBar)
-        menuBar->activate();
+        menuBar->commands.activate();
 
     if (m_activeBackground.get() == background)
         return;
@@ -218,7 +216,6 @@ void Desk::setActiveBackground(Background *background) noexcept
         static_cast<Background*>(m_activeBackground.get())->clearSelection();
 
     m_activeBackground.reset(background);
-    selectionChanged();
 }
 
 bool Desk::openFolder(const fs::path &requested, bool newWindow, const std::string &select, const std::string &token,
@@ -462,18 +459,6 @@ void Desk::setIconSize(Int32 size) noexcept
     settings.iconSize = size;
     saveSettings();
     onIconsChanged.notify();
-}
-
-void Desk::selectionChanged() noexcept
-{
-    if (m_menuTimer && !m_menuTimer->running())
-        m_menuTimer->start(0);
-}
-
-void Desk::shortcut(UInt32 key, bool shift) noexcept
-{
-    if (menuBar)
-        menuBar->shortcut(key, shift);
 }
 
 /* ----------------------------------------- D-Bus ----------------------------------------- */
@@ -1115,9 +1100,7 @@ std::unordered_set<std::string> Desk::open(const std::vector<const DeskEntry*> &
     {
         if (e->launcher)
         {
-            if (e->launcher->launch())
-                announceLaunch(*e->launcher);
-
+            launch(e->launcher);
             continue;
         }
 
@@ -1159,18 +1142,24 @@ std::unordered_set<std::string> Desk::open(const std::vector<const DeskEntry*> &
     // Retina) shows them together (e.g. in one window), else it's started once per file (see
     // XDGDesktopEntry::launch())
     for (const auto &[app, files] : byApp)
-        if (app->open(files))
-            announceLaunch(*app);
+        launch(app, files);
 
     return fromIcon;
 }
 
-void Desk::openWith(const DeskEntry &entry, const XDGDesktopEntry &app) noexcept
+void Desk::openWith(const DeskEntry &entry, std::shared_ptr<const XDGDesktopEntry> app) noexcept
 {
-    Log(CZInfo, CZLN, "Opening {} with {}", entry.path.string(), app.id);
+    Log(CZInfo, CZLN, "Opening {} with {}", entry.path.string(), app->id);
+    launch(std::move(app), { entry.path });
+}
 
-    if (app.open({ entry.path }))
-        announceLaunch(app);
+void Desk::launch(std::shared_ptr<const XDGDesktopEntry> app, const std::vector<fs::path> &files) noexcept
+{
+    const std::string id { app->id };
+    MApp::Get()->requestActivationToken([this, app = std::move(app), files](const std::string &token){
+        if (app->launch(app->exec, files, nullptr, token))
+            announceLaunch(*app);
+    }, id);
 }
 
 void Desk::announceLaunch(const XDGDesktopEntry &app) noexcept

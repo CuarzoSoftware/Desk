@@ -5,7 +5,6 @@
 #include <Core/FileSearch.h>
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKTheme.h>
-#include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/CZTime.h>
 #include <CZ/Core/CZEventSource.h>
@@ -29,16 +28,6 @@
 #include <strings.h>
 
 namespace fs = std::filesystem;
-
-static bool KeyHeld(UInt32 left, UInt32 right) noexcept
-{
-    auto keymap { CZCore::Get()->keymap() };
-    return keymap && (keymap->pressedKeys().contains(left) || keymap->pressedKeys().contains(right));
-}
-
-static bool CtrlHeld() noexcept { return KeyHeld(KEY_LEFTCTRL, KEY_RIGHTCTRL); }
-static bool ShiftHeld() noexcept { return KeyHeld(KEY_LEFTSHIFT, KEY_RIGHTSHIFT); }
-static bool AltHeld() noexcept { return KeyHeld(KEY_LEFTALT, KEY_RIGHTALT); }
 
 FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mode)
 {
@@ -240,20 +229,14 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
     navigate(dir);
     updateNavigation();
 
-    // A file chooser's are made by FilePicker (once its options are known, see WindowMenuBar)
+    // A file chooser's are made by FilePicker (once its options are known)
     if (!picker())
         makeMenus();
-}
-
-void FolderWindow::makeMenus() noexcept
-{
-    m_menus = std::make_unique<WindowMenuBar>(*this);
 }
 
 FolderWindow::~FolderWindow() noexcept
 {
     // Closed while active: the desktop's menus come back (unless another window is active)
-    m_menus.reset();
     GetDesk()->windowDeactivated();
 
     if (m_dnd && m_dnd->dragging())
@@ -486,7 +469,7 @@ void FolderWindow::updateNavigation() noexcept
 {
     content.back.setEnabled(!m_backStack.empty());
     content.forward.setEnabled(!m_forwardStack.empty());
-    menusChanged();
+    stateChanged();
 }
 
 void FolderWindow::watch() noexcept
@@ -568,7 +551,7 @@ void FolderWindow::refilter() noexcept
 
 void FolderWindow::showEntries(std::vector<DeskEntry> &&entries) noexcept
 {
-    menusChanged();
+    stateChanged();
     content.emptyTrash.setEnabled(!entries.empty());
 
     // A file chooser shows some of them (see showsEntry())
@@ -641,7 +624,7 @@ void FolderWindow::searchFor(const std::string &text) noexcept
 
     m_searchQuery = query;
     updateTitle();
-    menusChanged();
+    stateChanged();
 
     // The files shown stay in view until the first matches (or the folder's files) come (see m_stale)
     if (!m_entries.empty())
@@ -678,7 +661,7 @@ void FolderWindow::searchFor(const std::string &text) noexcept
 
 void FolderWindow::showMatches(std::vector<DeskEntry> &&matches, bool finished) noexcept
 {
-    menusChanged();
+    stateChanged();
 
     // The first ones: replace the files shown before, from the top (the view emptied before it
     // scrolls: scrolling binds the cells in view, which would index the cleared files)
@@ -711,7 +694,7 @@ void FolderWindow::pruneMatches() noexcept
     if (m_entries.size() == count)
         return;
 
-    menusChanged();
+    stateChanged();
     sortEntries();
     std::erase_if(m_selected, [this](const std::string &key){ return !m_indexByKey.contains(key); });
     view().setItemCount(m_entries.size());
@@ -730,7 +713,7 @@ void FolderWindow::stopSearch() noexcept
     m_searchQuery.clear();
     content.searchField.clear(); // Not searching anymore: nothing else happens (see searchFor())
     updateTitle();
-    menusChanged();
+    stateChanged();
 }
 
 void FolderWindow::setSearchActive(bool active) noexcept
@@ -768,7 +751,7 @@ std::vector<const DeskEntry*> FolderWindow::selectedEntries() const noexcept
 
 void FolderWindow::setSelected(size_t index, bool selected) noexcept
 {
-    menusChanged();
+    stateChanged();
 
     const std::string &key { m_entries[index].key };
 
@@ -784,7 +767,7 @@ void FolderWindow::setSelected(size_t index, bool selected) noexcept
 
 void FolderWindow::selectOnly(std::optional<size_t> index) noexcept
 {
-    menusChanged();
+    stateChanged();
 
     for (const auto &[i, cell] : view().visibleCells())
         setCellSelected(*cell, index && i == *index);
@@ -807,7 +790,7 @@ void FolderWindow::clearSelection() noexcept
 
 void FolderWindow::selectRange(size_t index) noexcept
 {
-    menusChanged();
+    stateChanged();
 
     if (index >= m_entries.size())
         return;
@@ -838,7 +821,7 @@ void FolderWindow::selectRange(size_t index) noexcept
 
 void FolderWindow::selectAll() noexcept
 {
-    menusChanged();
+    stateChanged();
 
     if (m_stale || !allowsMultipleSelection())
         return;
@@ -907,7 +890,7 @@ void FolderWindow::setCellSelected(AKNode &cell, bool selected) noexcept
 
 void FolderWindow::setListView(bool list) noexcept
 {
-    menusChanged();
+    stateChanged();
 
     const bool changed { m_listView != list };
     const size_t count { m_entries.size() };
@@ -950,7 +933,7 @@ void FolderWindow::setListView(bool list) noexcept
 
 void FolderWindow::sortBy(SortColumn column, bool ascending) noexcept
 {
-    menusChanged();
+    stateChanged();
 
     m_sortColumn = column;
     m_sortAscending = ascending;
@@ -1101,7 +1084,7 @@ void FolderWindow::copySelection(bool cut) noexcept
             files.emplace_back(e->path);
 
     GetDesk()->copyFiles(files, cut);
-    menusChanged(); // Paste enabled
+    stateChanged();
 }
 
 void FolderWindow::paste() noexcept
@@ -1159,7 +1142,7 @@ void FolderWindow::newFolder() noexcept
 
 void FolderWindow::setShowsHidden(bool shows) noexcept
 {
-    menusChanged();
+    stateChanged();
 
     if (m_showsHidden == shows)
         return;
@@ -1873,7 +1856,7 @@ void FolderWindow::pointerMoveEvent(const CZPointerMoveEvent &e)
     m_lastClickMs = 0;
     m_bandBase.clear();
 
-    if (CtrlHeld() || ShiftHeld())
+    if (CZKeymap::CtrlHeld() || CZKeymap::ShiftHeld())
         m_bandBase = m_selected;
 
     scene().setPointerGrab(this);
@@ -1887,13 +1870,8 @@ void FolderWindow::windowStateEvent(const CZWindowStateEvent &e)
     if (!e.changes.has(CZWinActivated))
         return;
 
-    // Active: its menus in the menu bar. Inactive: the desktop's, unless another window is active
-    if (e.newState.has(CZWinActivated))
-    {
-        if (m_menus)
-            m_menus->activate();
-    }
-    else
+    // Active: its menus in the menu bar (see MCommands). Inactive: the desktop's, unless another window is active
+    if (!e.newState.has(CZWinActivated))
         GetDesk()->windowDeactivated();
 }
 
@@ -2076,7 +2054,7 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
     {
         m_lastClickMs = 0;
 
-        if (!CtrlHeld() && !ShiftHeld())
+        if (!CZKeymap::CtrlHeld() && !CZKeymap::ShiftHeld())
             clearSelection();
 
         return;
@@ -2086,7 +2064,7 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
 
     const std::string &key { m_entries[*target].key };
     const bool multiple { allowsMultipleSelection() };
-    const bool ctrlHeld { multiple && CtrlHeld() }, shiftHeld { multiple && ShiftHeld() };
+    const bool ctrlHeld { multiple && CZKeymap::CtrlHeld() }, shiftHeld { multiple && CZKeymap::ShiftHeld() };
 
     // The name of the only file selected: renamed on release (see above)
     if (!ctrlHeld && !shiftHeld && m_selected.size() == 1 && isSelected(*target))
@@ -2113,7 +2091,7 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
         if (!isSelected(*target))
             selectOnly(target);
 
-        openSelection(CtrlHeld());
+        openSelection(CZKeymap::CtrlHeld());
         return;
     }
 
@@ -2175,37 +2153,18 @@ void FolderWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
         return;
     }
 
-    auto *desk { GetDesk() };
-    const bool ctrl { CtrlHeld() }, shift { ShiftHeld() }, alt { AltHeld() };
+    // The menus' shortcuts (those held open a single info window)
+    if (e.isRepeat && commands.match(e) == "info")
+        return;
 
-    // A file chooser: nothing that changes files (besides new folders, ⌃⇧N) or opens other windows
-    if (picker() && !(ctrl && shift))
-        switch (e.code)
-        {
-        case KEY_DELETE: case KEY_X: case KEY_C: case KEY_V: case KEY_I: case KEY_N: case KEY_W:
-            return;
-        case KEY_BACKSPACE:
-            if (ctrl)
-                return;
-            break;
-        default:
-            break;
-        }
+    if (commands.handleKey(e))
+        return;
 
-    // Go menu shortcuts (like Finder's)
+    // Other keys (like Finder's)
+    const bool ctrl { CZKeymap::CtrlHeld() }, shift { CZKeymap::ShiftHeld() }, alt { CZKeymap::AltHeld() };
+
     if (ctrl && shift)
-    {
-        switch (e.code)
-        {
-        case KEY_H: go(desk->xdgkit->homeDir()); return;
-        case KEY_D: go(desk->desktopDir()); return;
-        case KEY_O: go(desk->userDir("DOCUMENTS", "Documents")); return;
-        case KEY_L: go(desk->userDir("DOWNLOAD", "Downloads")); return;
-        case KEY_C: go("/"); return;
-        case KEY_N: newFolder(); return;
-        default: return;
-        }
-    }
+        return;
 
     switch (e.code)
     {
@@ -2221,9 +2180,9 @@ void FolderWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
             moveSelection(0, 1);
         break;
     case KEY_UP:
-        if (ctrl || alt)
+        if (alt)
             goUp();
-        else
+        else if (!ctrl)
             moveSelection(0, -1);
         break;
     case KEY_LEFT:
@@ -2238,70 +2197,29 @@ void FolderWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
         else
             moveSelection(1, 0);
         break;
-    case KEY_LEFTBRACE:
-        if (ctrl)
-            goBack();
-        break;
-    case KEY_RIGHTBRACE:
-        if (ctrl)
-            goForward();
-        break;
     case KEY_BACKSPACE:
-        if (ctrl)
-            trashSelection();
-        else
+        if (!ctrl)
             goUp();
         break;
     case KEY_DELETE:
-        trashSelection();
-        break;
-    case KEY_F2:
-        renameSelection();
-        break;
-    case KEY_1:
-    case KEY_2:
-        if (ctrl)
-            setListView(e.code == KEY_2);
+        if (!picker())
+            trashSelection();
         break;
     case KEY_ESC:
         clearSelection();
         break;
-    case KEY_A:
-        if (ctrl)
-            selectAll();
-        break;
-    case KEY_X:
-    case KEY_C:
-        if (ctrl)
-            copySelection(e.code == KEY_X);
-        break;
-    case KEY_V:
-        if (ctrl)
-            paste();
+    // In a file chooser, whose menus don't have them
+    case KEY_F2:
+        if (picker())
+            renameSelection();
         break;
     case KEY_O:
-        if (ctrl)
+        if (picker() && ctrl)
             openSelection();
         break;
-    case KEY_I:
-        if (ctrl && !e.isRepeat)
-            infoSelection();
-        break;
-    case KEY_H:
-        if (ctrl)
-            setShowsHidden(!m_showsHidden);
-        break;
     case KEY_F:
-        if (ctrl)
+        if (picker() && ctrl)
             focusSearch();
-        break;
-    case KEY_N:
-        if (ctrl)
-            desk->openFolder(m_dir, true);
-        break;
-    case KEY_W:
-        if (ctrl)
-            setMapped(false); // Destroyed by Desk
         break;
     default:
         break;
@@ -2372,7 +2290,7 @@ void FolderWindow::openItemsMenu(const CZPointerButtonEvent &event) noexcept
                     continue;
 
                 menu.addAction("Open With " + apps[i]->name, [entry = first, app = apps[i]]{
-                    GetDesk()->openWith(entry, *app);
+                    GetDesk()->openWith(entry, app);
                 });
                 shown++;
             }

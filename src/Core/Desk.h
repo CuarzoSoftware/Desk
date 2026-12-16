@@ -214,12 +214,6 @@ public:
     /// Icon order (saved). Arranged orders ignore the custom positions (kept for Custom).
     void setSortBy(Settings::SortBy sortBy) noexcept;
 
-    /// The selection changed: refreshes the menus (coalesced).
-    void selectionChanged() noexcept;
-
-    /// Runs the menu bar item with the shortcut Ctrl(+Shift)+@p key, if any.
-    void shortcut(UInt32 key, bool shift) noexcept;
-
     /// Desk's menus in the global menu bar (nullptr until Marco is ready).
     std::unique_ptr<MenuBar> menuBar;
 
@@ -236,7 +230,11 @@ public:
               const std::unordered_map<std::string, IconOrigin> *origins = nullptr) noexcept;
 
     /// Opens a file with a specific app.
-    void openWith(const DeskEntry &entry, const XDGDesktopEntry &app) noexcept;
+    void openWith(const DeskEntry &entry, std::shared_ptr<const XDGDesktopEntry> app) noexcept;
+
+    /// Launches @p app with @p files, because of the user's latest click or key press: it can come
+    /// forward if it's already running (see MApp::requestActivationToken()).
+    void launch(std::shared_ptr<const XDGDesktopEntry> app, const std::vector<std::filesystem::path> &files = {}) noexcept;
 
     /// Tells Crystals the user launched @p app (AppLaunched on org.cuarzo.Desk): its first window
     /// is shown wherever it opens, like apps launched from the dock.
@@ -375,7 +373,6 @@ private:
     Int32 m_desktopWatch { -1 }, m_configWatch { -1 };
     std::shared_ptr<CZEventSource> m_inotifySource, m_mountsSource;
     std::unique_ptr<CZTimer> m_rescanTimer; // Created once the CZCore exists (MApp)
-    std::unique_ptr<CZTimer> m_menuTimer;
     std::shared_ptr<CZBus> m_bus;
     std::unique_ptr<FileChooserPortal> m_fileChooser; // Apps' Open and Save dialogs (xdg-desktop-portal)
     std::unique_ptr<WallpaperPortal> m_wallpaper;     // Apps' "Set as Wallpaper" (xdg-desktop-portal)

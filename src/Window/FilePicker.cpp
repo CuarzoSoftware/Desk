@@ -1,7 +1,6 @@
 #include <Window/FilePicker.h>
 #include <Core/Log.h>
 #include <CZ/AK/AKTheme.h>
-#include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
 #include <CZ/XDG/XDGMimeDatabase.h>
@@ -202,7 +201,11 @@ FilePicker::FilePicker(Options options, std::function<void(std::optional<Result>
 
     m_updateTimer.setCallback([this](CZTimer*){ update(); });
     setMinSize(SkISize::Make(minSize().width(), DESK_WINDOW_MIN_HEIGHT + 100));
-    makeMenus(); // Only the dialog's, named after the app (see WindowMenuBar)
+
+    if (!m_options.appId.empty())
+        setAppId(m_options.appId);
+
+    makeMenus();
     update();
 }
 
@@ -580,16 +583,12 @@ void FilePicker::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
             accept();
             return;
         case KEY_W:
-        {
-            auto keymap { CZCore::Get()->keymap() };
-
-            if (keymap && (keymap->pressedKeys().contains(KEY_LEFTCTRL) || keymap->pressedKeys().contains(KEY_RIGHTCTRL)))
+            if (CZKeymap::CtrlHeld())
             {
                 cancel();
                 return;
             }
             break;
-        }
         default:
             break;
         }

@@ -262,7 +262,7 @@ std::vector<SkRect> ItemLabel::lineRects() const noexcept
         const auto &line { lines[i] };
 
         // The truncated (last) line ends with the ellipsis, drawn after fWidth.
-        const SkScalar width { line.fWidth + (i + 1 == lines.size() ? m_ellipsisWidth : 0.f) };
+        const SkScalar width { SkScalar(line.fWidth + (i + 1 == lines.size() ? m_ellipsisWidth : 0.f)) };
 
         rects.push_back(SkRect::MakeXYWH(
             line.fLeft,

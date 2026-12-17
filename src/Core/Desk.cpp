@@ -1202,6 +1202,7 @@ void Desk::emptyTrash() noexcept
 {
     // The files and what's known about them (where they were, when they were trashed)
     const fs::path home { XDGTrash::HomeDir() };
+    MApp::PlayInterfaceSound("trash-empty"); // The shredder, like on macOS
 
     std::thread([home]{
         for (const char *sub : { "files", "info" })

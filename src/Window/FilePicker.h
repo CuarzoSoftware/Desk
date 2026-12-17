@@ -94,6 +94,7 @@ public:
     void focusInitial() noexcept;
 
     /* Toolbar */
+    AKContainer pathSpacerLeft { YGFlexDirectionRow, false, &content.toolbar }; ///< Centers the pop-up
     MPopUpButton pathPopUp { {}, &content.toolbar }; ///< The folder shown and its parents
     AKContainer pathSpacer { YGFlexDirectionRow, false, &content.toolbar }; ///< Centers the pop-up
     AKSearchField search { "Search", &content.toolbar };

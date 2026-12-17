@@ -324,7 +324,15 @@ std::shared_ptr<RImage> Assets::picture(const fs::path &path, SkISize screen, Se
         if (p.key == key)
             return p.image;
 
-    auto image { AKPicture::Load(path, screen, fit) };
+    // The same image the lock screen and Launchpad show on a screen of that size (AssetBroker)
+    std::shared_ptr<RImage> image;
+
+    if (auto ab { ABCore::GetOrMake() })
+        image = ab->picture(path, screen, fit);
+
+    if (!image)
+        image = AKPicture::Load(path, screen, fit);
+
     m_pictures.push_back({ key, image });
 
     if (m_pictures.size() > 4)

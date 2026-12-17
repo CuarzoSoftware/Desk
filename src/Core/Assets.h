@@ -92,9 +92,10 @@ public:
      */
     std::shared_ptr<RImage> picture(const std::filesystem::path &path, SkISize screenSize, Settings::Fit fit) noexcept;
 
-private:
     /// First themed icon found among @p names (cached, including misses).
     std::shared_ptr<RImage> themedIcon(const std::vector<std::string> &names) noexcept;
+
+private:
 
     /// Desk icon lookup (DESK_ICON_THEME first, at DESK_ICON_LOAD_SIZE).
     static ABIconKey iconKey(std::vector<std::string> names) noexcept;

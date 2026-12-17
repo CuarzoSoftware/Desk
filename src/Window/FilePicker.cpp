@@ -1,5 +1,7 @@
 #include <Window/FilePicker.h>
 #include <Core/Log.h>
+#include <CZ/AssetBroker/ABCore.h>
+#include <tuple>
 #include <CZ/AK/AKTheme.h>
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
@@ -29,6 +31,30 @@ fs::path FilePicker::InitialFolder(const Options &options) noexcept
     return GetDesk()->xdgkit->homeDir();
 }
 
+// The themed icon of a folder: special ones (home, Documents, the disk) have their own
+static std::vector<std::string> FolderIconNames(const fs::path &dir) noexcept
+{
+    const Desk *desk { GetDesk() };
+
+    if (dir == dir.root_path())
+        return { "drive-harddisk-system", "drive-harddisk", "folder" };
+
+    if (dir == fs::path(desk->xdgkit->homeDir()))
+        return { "user-home", "folder-home", "folder" };
+
+    for (const auto &[key, fallback, icon] : {
+            std::tuple { "DESKTOP", "Desktop", "user-desktop" },
+            std::tuple { "DOCUMENTS", "Documents", "folder-documents" },
+            std::tuple { "DOWNLOAD", "Downloads", "folder-download" },
+            std::tuple { "PICTURES", "Pictures", "folder-pictures" },
+            std::tuple { "MUSIC", "Music", "folder-music" },
+            std::tuple { "VIDEOS", "Videos", "folder-videos" } })
+        if (dir == desk->userDir(key, fallback))
+            return { icon, "folder" };
+
+    return { "folder" };
+}
+
 FilePicker::FilePicker(Options options, std::function<void(std::optional<Result>)> done) noexcept :
     FolderWindow(InitialFolder(options), Mode::Picker),
     m_options(std::move(options)),
@@ -47,10 +73,13 @@ FilePicker::FilePicker(Options options, std::function<void(std::optional<Result>
     content.title.setVisible(false);
     content.viewSwitch.insertAfter(&content.forward);
     content.viewSwitch.layout().setMargin(YGEdgeLeft, 8.f);
-    pathPopUp.layout().setMinWidth(140.f);
+    // As wide as the folder's name (up to a limit), centered: not a wide bar when pressed
     pathPopUp.layout().setMaxWidth(260.f);
-    pathPopUp.layout().setFlexGrow(1.f);
     pathPopUp.layout().setFlexShrink(1.f);
+    pathPopUp.label.setTruncates(true);
+    pathPopUp.label.layout().setFlexShrink(1.f);
+    pathSpacerLeft.setPassive();
+    pathSpacerLeft.layout().setFlex(1.f);
     pathSpacer.setPassive();
     pathSpacer.layout().setFlex(1.f);
     search.layout().setWidth(180.f);
@@ -354,6 +383,17 @@ void FilePicker::updatePathPopUp() noexcept
     }
 
     pathPopUp.setItems(names, 0);
+
+    // Their icons (the button shows the folder's, the menu all of them), like macOS's
+    std::vector<AKImageFrame::ImageProvider> icons;
+
+    for (const fs::path &d : m_pathDirs)
+        if (auto image { GetDesk()->assets.themedIcon(FolderIconNames(d)) })
+            icons.emplace_back(ABCore::SizedProvider(image));
+        else
+            icons.emplace_back();
+
+    pathPopUp.setItemIcons(std::move(icons));
 }
 
 std::optional<std::string> FilePicker::typedName() const noexcept

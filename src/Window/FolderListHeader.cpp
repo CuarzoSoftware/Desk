@@ -6,6 +6,7 @@
 #include <CZ/Core/Events/CZPointerMoveEvent.h>
 #include <linux/input-event-codes.h>
 #include <algorithm>
+#include <cmath>
 
 // A divider's draggable area: as wide, reaching this far into the gap before its title (the line
 // is in its middle, at the title's left edge)

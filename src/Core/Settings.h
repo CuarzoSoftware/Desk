@@ -4,6 +4,7 @@
 #include <set>
 #include <Core/Types.h>
 #include <CZ/AK/AKPicture.h>
+#include <CZ/AK/AKDesktopBackground.h>
 #include <CZ/skia/core/SkPoint.h>
 #include <filesystem>
 #include <map>
@@ -19,7 +20,9 @@
  *
  * @code
  * [Background]
- * Picture=/home/user/.config/cz-desk/wallpaper.jpg
+ * Picture=/usr/share/cz-desk/Wallpapers/Cuarzo_day.jpg
+ * NightPicture=/usr/share/cz-desk/Wallpapers/Cuarzo_night.jpg
+ * Appearance=Automatic
  * UsePicture=true
  * Fit=Cover
  * Color=#1F4E79
@@ -43,7 +46,10 @@
  * Notes.txt=0,2
  * @endcode
  *
- * `Picture` is a copy of the chosen one (see StorePicture()). `Fit` is `Cover` (fills the screen, cropping), `Contain` (whole picture, the color around it) or
+ * The `[Background]` group is shared with Settings, the lock screen and Launchpad (see
+ * CZ::AKDesktopBackground). `Picture` is a copy of the one chosen here (see StorePicture()), or a
+ * wallpaper chosen in Settings, maybe with a `NightPicture` shown in dark mode (`Appearance`
+ * `Automatic`), or always (`Night`; `Day`: never). `Fit` is `Cover` (fills the screen, cropping), `Contain` (whole picture, the color around it) or
  * `Fill` (stretched). `SortBy` is `Custom` (the positions below), `Name`, `Kind` or `Size`. `View` is how folder windows show the files: `Grid` or `List`, and the `*Width` keys the widths of the list's columns.
  * Positions are grid cells, columns counted from the right edge. Their keys are percent-encoded
  * item keys (see DeskEntry::key).
@@ -52,6 +58,7 @@ class Settings
 {
 public:
     using Fit = CZ::AKPicture::Fit;
+    using Appearance = CZ::AKDesktopBackground::Appearance;
 
     /// Icon order: Custom keeps the cells the user chose (positions), the others arrange every icon.
     enum class SortBy { Custom, Name, Kind, Size };
@@ -59,8 +66,20 @@ public:
     void load() noexcept;
     void save() noexcept;
 
-    /// Picture shown as the background (empty = none). DefaultPicture() until one is chosen.
+    /// Picture shown as the background (empty = none), by day. DefaultPicture() until one is chosen.
     std::filesystem::path picture;
+
+    /// Shown instead of picture by night (see appearance). Empty: none, picture is always shown.
+    std::filesystem::path nightPicture;
+
+    /// Which of picture and nightPicture is shown: by night (dark mode) the night one, or always one.
+    Appearance appearance { Appearance::Automatic };
+
+    /// The picture shown in @p scheme (see appearance).
+    const std::filesystem::path &pictureFor(CZ::CZColorScheme scheme) const noexcept
+    {
+        return CZ::AKDesktopBackground::PictureFor(picture, nightPicture, appearance, scheme);
+    }
 
     /// Whether the picture is shown (false = solid color only).
     bool usePicture { true };
@@ -117,9 +136,10 @@ public:
 
     static std::filesystem::path FilePath() noexcept;
 
-    /// The picture installed with Desk (`<prefix>/share/cz-desk/Assets/Wallpaper.jpg`), shown until
-    /// one is chosen (no `Picture` key, e.g. the first launch). Empty if not installed.
-    static std::filesystem::path DefaultPicture() noexcept;
+    /// The pictures installed with Desk (`<prefix>/share/cz-desk/Wallpapers/Cuarzo_day.jpg` and
+    /// `_night`), shown until one is chosen (no `Picture` key, e.g. the first launch). Empty if not
+    /// installed.
+    static std::pair<std::filesystem::path, std::filesystem::path> DefaultPictures() noexcept;
 };
 
 #endif // SETTINGS_H

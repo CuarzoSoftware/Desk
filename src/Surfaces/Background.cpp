@@ -128,7 +128,7 @@ void Background::applyBackground() noexcept
     if (s.showsPicture())
     {
         const Int32 scale { screen() ? std::max(1, screen()->props().scale) : 1 };
-        image = desk->assets.picture(s.picture, { m_size.width() * scale, m_size.height() * scale }, s.fit);
+        image = desk->assets.picture(s.pictureFor(desk->marco->colorScheme()), { m_size.width() * scale, m_size.height() * scale }, s.fit);
     }
 
     picture.setImage(image);

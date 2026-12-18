@@ -68,8 +68,10 @@ Desk::Desk() noexcept
     xdgkit = XDGKit::Make();
     settings.load();
 
-    // Set before copies were kept (or by hand in desk.conf): copied now if it still exists
+    // Set before copies were kept (or by hand in desk.conf): copied now if it still exists. Not the
+    // wallpapers (e.g. chosen in Settings): they stay where they are, the night one too.
     if (std::error_code ec; !settings.picture.empty() && !Settings::IsStoredPicture(settings.picture) &&
+        settings.nightPicture.empty() && !AKDesktopBackground::IsWallpaper(settings.picture) &&
         fs::is_regular_file(settings.picture, ec))
     {
         settings.picture = Settings::StorePicture(settings.picture);
@@ -83,6 +85,12 @@ Desk::Desk() noexcept
     rescan();
 
     marco->onScreenPlugged.subscribe(this, [this](MScreen &s){ onScreenPlugged(s); });
+
+    // A wallpaper with a night version shows it in dark mode
+    marco->onColorSchemeChanged.subscribe(this, [this](CZColorScheme){
+        if (!settings.nightPicture.empty() && settings.appearance == Settings::Appearance::Automatic)
+            onBackgroundChanged.notify();
+    });
     marco->onScreenUnplugged.subscribe(this, [this](MScreen &s){ onScreenUnplugged(s); });
 
     for (MScreen *s : marco->screens())
@@ -1724,8 +1732,11 @@ std::string Desk::rename(const DeskEntry &entry, const std::string &name) noexce
 
 void Desk::setPicture(const fs::path &picture) noexcept
 {
-    // A copy, overwriting the previous one: shown even if the original goes away
+    // A copy, overwriting the previous one: shown even if the original goes away. A picture alone,
+    // by day and by night.
     settings.picture = Settings::StorePicture(picture);
+    settings.nightPicture.clear();
+    settings.appearance = Settings::Appearance::Automatic;
     settings.usePicture = true;
     saveSettings();
     onBackgroundChanged.notify();
@@ -1780,8 +1791,8 @@ void Desk::settingsFileChanged() noexcept
     settings.load();
 
     // Our own saves come back here too: only react to actual differences.
-    if (old.picture != settings.picture || old.usePicture != settings.usePicture ||
-        old.fit != settings.fit || old.color != settings.color)
+    if (old.picture != settings.picture || old.nightPicture != settings.nightPicture || old.appearance != settings.appearance ||
+        old.usePicture != settings.usePicture || old.fit != settings.fit || old.color != settings.color)
     {
         Log(CZInfo, CZLN, "Background settings changed");
         onBackgroundChanged.notify();

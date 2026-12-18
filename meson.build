@@ -9,16 +9,13 @@ project(
     ]
 )
 
-# Images (e.g. the default desktop picture), installed to <prefix>/share/cz-desk/Assets
-ASSETS_INSTALL_DIR = join_paths(get_option('prefix'), get_option('datadir'), 'cz-desk/Assets')
-
-add_project_arguments(
-    '-DCZ_DESK_ASSETS_DIR="@0@"'.format(ASSETS_INSTALL_DIR),
-    language : ['c', 'cpp'])
-
+# Cuarzo's wallpapers, installed to <prefix>/share/cz-desk/Wallpapers: Settings lists them (see
+# AKDesktopBackground::WallpaperDirs()). Cuarzo_day and Cuarzo_night (shown in dark mode) are the
+# default desktop picture.
 install_data(
-    'assets/Wallpaper.jpg',
-    install_dir: ASSETS_INSTALL_DIR)
+    'assets/Wallpapers/Cuarzo_day.jpg',
+    'assets/Wallpapers/Cuarzo_night.jpg',
+    install_dir: get_option('datadir') / 'cz-desk/Wallpapers')
 
 # The file chooser portal backend (org.freedesktop.impl.portal.FileChooser, see FileChooserPortal).
 # xdg-desktop-portal only reads .portal files from its own data dir (not from e.g. /usr/local)

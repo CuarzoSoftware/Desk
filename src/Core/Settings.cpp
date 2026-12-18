@@ -1,6 +1,7 @@
 #include <Core/Settings.h>
 #include <Core/Log.h>
 #include <CZ/XDG/XDGINI.h>
+#include <tuple>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -79,16 +80,14 @@ static bool ParseColor(const std::string &value, SkColor &out) noexcept
     return true;
 }
 
-fs::path Settings::DefaultPicture() noexcept
+std::pair<fs::path, fs::path> Settings::DefaultPictures() noexcept
 {
-    const fs::path path { fs::path(CZ_DESK_ASSETS_DIR) / "Wallpaper.jpg" };
-    std::error_code ec;
+    auto pictures { CZ::AKDesktopBackground::DefaultPictures() };
 
-    if (fs::is_regular_file(path, ec))
-        return path;
+    if (pictures.first.empty())
+        Log(CZWarning, CZLN, "No default picture (cz-desk/Wallpapers/Cuarzo_day.jpg in the XDG data dirs: is Desk installed?)");
 
-    Log(CZWarning, CZLN, "No default picture at {} (is Desk installed?)", path.string());
-    return {};
+    return pictures;
 }
 
 void Settings::load() noexcept
@@ -98,8 +97,8 @@ void Settings::load() noexcept
     const fs::path path { FilePath() };
     std::error_code ec;
 
-    // Until one is chosen (e.g. the first launch): the picture installed with Desk
-    picture = DefaultPicture();
+    // Until one is chosen (e.g. the first launch): the pictures installed with Desk
+    std::tie(picture, nightPicture) = DefaultPictures();
 
     if (!fs::is_regular_file(path, ec))
     {
@@ -119,8 +118,18 @@ void Settings::load() noexcept
         return it == g->second.end() ? nullptr : &it->second;
     };
 
+    // A picture chosen: its night one only if it has one
     if (auto v { value("Background", "Picture") })
+    {
         picture = *v;
+        nightPicture.clear();
+
+        if (auto night { value("Background", "NightPicture") })
+            nightPicture = *night;
+    }
+
+    if (auto v { value("Background", "Appearance") })
+        appearance = *v == "Day" ? Appearance::Day : *v == "Night" ? Appearance::Night : Appearance::Automatic;
 
     if (auto v { value("Background", "UsePicture") })
         usePicture = !(*v == "false" || *v == "0");
@@ -217,6 +226,9 @@ void Settings::save() noexcept
 
         out << "[Background]\n";
         out << "Picture=" << picture.string() << '\n';
+        if (!nightPicture.empty())
+            out << "NightPicture=" << nightPicture.string() << '\n';
+        out << "Appearance=" << (appearance == Appearance::Day ? "Day" : appearance == Appearance::Night ? "Night" : "Automatic") << '\n';
         out << "UsePicture=" << (usePicture ? "true" : "false") << '\n';
         out << "Fit=" << (fit == Fit::Contain ? "Contain" : fit == Fit::Fill ? "Fill" : "Cover") << '\n';
         out << "Color=" << hex << "\n\n";

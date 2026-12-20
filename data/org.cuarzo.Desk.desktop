@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Desk
+GenericName=File Manager
+Comment=Browse your files and the desktop
+# Desk always runs (a systemd user service started by Crystals): this opens a window of it, like
+# its dock tile does. Running cz-desk again would start a second desktop
+Exec=busctl --user call org.cuarzo.Desk /org/cuarzo/Desk org.cuarzo.Desk NewWindow
+Icon=system-file-manager
+Categories=System;FileTools;FileManager;
+# Its windows' app id: their icon and name in the window switcher, notifications…
+StartupWMClass=org.cuarzo.Desk
+# Like Finder, not listed in Launchpad: it's in the dock already
+NoDisplay=true

@@ -21,6 +21,10 @@ install_data(
 # xdg-desktop-portal only reads .portal files from its own data dir (not from e.g. /usr/local)
 install_data('data/cz-desk.portal', install_dir : get_option('portal_data_dir') / 'portals')
 
+# Its desktop entry: the icon and name of its windows (e.g. in Crystals' window switcher). Not
+# listed in Launchpad (NoDisplay), its Exec opens a window of the running Desk
+install_data('data/org.cuarzo.Desk.desktop', install_dir : get_option('datadir') / 'applications')
+
 cz_core_dep         = dependency('cz-core', fallback:['cz-core', 'cz_core_dep'])
 cz_skia_dep         = dependency('cz-skia', fallback:['cz-skia', 'cz_skia_dep'], include_type: 'system')
 cz_ream_dep         = dependency('cz-ream', fallback:['cz-ream', 'cz_ream_dep'])

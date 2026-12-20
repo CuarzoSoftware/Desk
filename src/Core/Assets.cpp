@@ -63,7 +63,7 @@ ABIconKey Assets::iconKey(std::vector<std::string> names) noexcept
     ABIconKey key;
     key.names = std::move(names);
     key.size = DESK_ICON_LOAD_SIZE;
-    key.themes = { DESK_ICON_THEME, "" };
+    key.themes = ABIconKey::DesktopThemes();
     return key;
 }
 

@@ -97,7 +97,7 @@ public:
 
 private:
 
-    /// Desk icon lookup (DESK_ICON_THEME first, at DESK_ICON_LOAD_SIZE).
+    /// Desk icon lookup (the desktop's themes, ABIconKey::DesktopThemes(), at DESK_ICON_LOAD_SIZE).
     static ABIconKey iconKey(std::vector<std::string> names) noexcept;
     void processThumbnailQueue() noexcept;
 

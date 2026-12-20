@@ -108,7 +108,6 @@ constexpr UInt32  DESK_SEARCH_BATCH_MS  { 100 };   // Matches shown at most this
 constexpr size_t  DESK_SEARCH_MAX_RESULTS { 10000 }; // A search stops once it found this many files
 constexpr Int32   DESK_THUMBNAIL_MAX_MB { 64 };   // Bigger pictures get the generic image icon
 constexpr Int32   DESK_ICON_LOAD_SIZE   { 256 };  // Themed icons are loaded at this size
-#define DESK_ICON_THEME "WhiteSur-light"
 #define DESK_ITEMS_MIME_TYPE "application/x-cz-desk-items"
 #define DESK_FILES_MIME_TYPE "application/x-cz-desk-files" // Dragged from a folder window (see Desk::dragFiles())
 #define DESK_FAVORITE_MIME_TYPE "application/x-cz-desk-favorite" // A sidebar favorite being reordered (see FolderSidebar)

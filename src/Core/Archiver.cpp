@@ -1,6 +1,7 @@
 #include <Core/Archiver.h>
 #include <Core/Desk.h>
 #include <Core/FileJobs.h>
+#include <Core/TemporaryFiles.h>
 #include <Surfaces/ContextMenu.h>
 #include <CZ/AK/AKTheme.h>
 #include <CZ/AK/Nodes/AKTextInput.h>
@@ -24,7 +25,7 @@ static constexpr std::pair<ArchiveLevel, const char*> Levels[]
 
 Archiver::Archiver() noexcept
 {
-    ArchiveJob::DeleteLeftovers();
+    TemporaryFiles::DeleteLeftovers();
 }
 
 Archiver::~Archiver() = default;

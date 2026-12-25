@@ -57,14 +57,6 @@ public:
     static std::unique_ptr<ArchiveJob> Compress(const std::vector<std::filesystem::path> &files, const std::filesystem::path &dir,
                                                 const std::string &name, ArchiveFormat format, ArchiveLevel level) noexcept;
 
-    /**
-     * @brief Deletes, in the background, the temporary files of the jobs that couldn't (Desk was
-     *        killed, or the session ended). To be called before making any.
-     *
-     * While a job runs, a link to them is in `$XDG_STATE_HOME/cz-desk/archives`.
-     */
-    static void DeleteLeftovers() noexcept;
-
     ~ArchiveJob() { stop(); }
 
     /// Where it's made.

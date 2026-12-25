@@ -3,8 +3,8 @@
 #include <CZ/Core/Utils/CZProcess.h>
 #include <Core/Desk.h>
 #include <Core/Archiver.h>
-#include <Core/CopyJob.h>
 #include <Core/FileJobs.h>
+#include <Core/Transfers.h>
 #include <Core/FileChooserPortal.h>
 #include <Core/WallpaperPortal.h>
 #include <CZ/Core/CZTime.h>
@@ -71,6 +71,7 @@ Desk::Desk() noexcept
     scanner = std::make_unique<FolderScanner>();
     details = std::make_unique<ItemDetails>();
     jobs = std::make_unique<FileJobs>();
+    transfers = std::make_unique<Transfers>();
     archiver = std::make_unique<Archiver>();
 
     xdgkit = XDGKit::Make();
@@ -113,6 +114,7 @@ Desk::~Desk() noexcept
     m_wallpaper.reset();
     m_fileChooser.reset();
     archiver.reset();
+    transfers.reset();
     jobs.reset();
     m_viewOptions.reset();
     m_infoWindows.clear();
@@ -1600,73 +1602,7 @@ void Desk::removeFavorite(const fs::path &dir) noexcept
 
 void Desk::transfer(const std::vector<std::filesystem::path> &files, const std::filesystem::path &dir, bool copy) noexcept
 {
-    std::error_code ec;
-    const auto target { std::filesystem::weakly_canonical(dir, ec) };
-    struct stat targetStat {};
-
-    if (ec || !std::filesystem::is_directory(target, ec) || stat(target.c_str(), &targetStat) != 0)
-        return;
-
-    // mv: without replacing what's there (-n), into the folder (-t). At once, it's in the same disk
-    std::vector<std::string> moves { "mv", "-n", "-t", target.string(), "--" };
-    std::vector<CopyJob::Item> copies;
-    const size_t fixed { moves.size() };
-
-    for (const auto &file : files)
-    {
-        // The file itself (a symlink is moved as such, not what it points to), in a real folder.
-        const auto abs { std::filesystem::absolute(file, ec).lexically_normal() };
-
-        if (ec || abs.filename().empty())
-            continue;
-
-        const auto src { std::filesystem::weakly_canonical(abs.parent_path(), ec) / abs.filename() };
-        struct stat srcStat {};
-
-        if (ec || lstat(src.c_str(), &srcStat) != 0)
-            continue;
-
-        // Not into itself (or a folder inside it).
-        const auto rel { target.lexically_relative(src) };
-
-        if (!rel.empty() && *rel.begin() != "..")
-            continue;
-
-        // Copied where it already is: a copy next to it with another name ("Notes copy.txt", like Finder)
-        if (copy && src.parent_path() == target)
-        {
-            const std::string stem { src.stem().string() }, ext { fs::is_directory(src, ec) ? std::string() : src.extension().string() };
-            const std::string base { fs::is_directory(src, ec) ? src.filename().string() : stem };
-            fs::path dest { target / (base + " copy" + ext) };
-
-            for (int n { 2 }; fs::exists(fs::symlink_status(dest, ec)); n++)
-                dest = target / (base + " copy " + std::to_string(n) + ext);
-
-            Log(CZInfo, CZLN, "Copying {} to {}", src.string(), dest.string());
-            copies.emplace_back(src, dest);
-            continue;
-        }
-
-        // Like Finder: moving to another disk copies.
-        if (copy || srcStat.st_dev != targetStat.st_dev)
-            copies.emplace_back(src, target / src.filename());
-        else if (src.parent_path() != target) // Not where it already is
-            moves.emplace_back(src.string());
-    }
-
-    if (moves.size() > fixed)
-    {
-        Log(CZInfo, CZLN, "Moving {} item(s) into {}", moves.size() - fixed, target.string());
-        Spawn(moves);
-    }
-
-    if (!copies.empty())
-    {
-        Log(CZInfo, CZLN, "Copying {} item(s) into {}", copies.size(), target.string());
-        const std::string path { target.string() };
-        const bool removable { path.starts_with("/run/media/") || path.starts_with("/media/") };
-        jobs->add(std::make_unique<CopyJob>(copies, target, displayName(target), removable));
-    }
+    transfers->add(files, dir, copy);
 }
 
 /* ---------------------------------------- Clipboard ---------------------------------------- */

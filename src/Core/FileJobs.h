@@ -13,7 +13,7 @@ namespace CZ { class MDialog; }
 class JobsWindow;
 
 /**
- * @brief Runs what's done with files in the background: copies (see Desk::transfer()) and archives
+ * @brief Runs what's done with files in the background: copies (see Transfers) and archives
  *        (see Archiver).
  *
  * A few at once (see MaxRunning), the others wait. Those that take longer than a moment are shown in

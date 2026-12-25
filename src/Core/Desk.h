@@ -30,6 +30,7 @@ class FolderScanner;
 class ViewOptionsWindow;
 class Archiver;
 class FileJobs;
+class Transfers;
 class FileChooserPortal;
 class WallpaperPortal;
 /// Where something was opened from on the desktop: an icon's rect, in global coordinates.
@@ -209,6 +210,9 @@ public:
     /// Copies and archives in progress, in the background.
     std::unique_ptr<FileJobs> jobs;
 
+    /// Moves and copies files, asking about those already there (see transfer()).
+    std::unique_ptr<Transfers> transfers;
+
     /// Expands archives and compresses files.
     std::unique_ptr<Archiver> archiver;
 
@@ -293,8 +297,8 @@ public:
     /**
      * @brief Moves or copies files into the folder @p dir (files dropped on a folder or disk).
      *
-     * Runs in the background, copies showing their progress (see FileJobs), never overwriting
-     * files already there. Like Finder, moving files
+     * Runs in the background, copies showing their progress (see FileJobs). If there are items with
+     * the same name, asks what to do first (see Transfers). Like Finder, moving files
      * from another disk copies them. Files already in @p dir (moving) and @p dir itself or its
      * parents are skipped.
      */

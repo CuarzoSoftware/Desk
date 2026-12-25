@@ -1,5 +1,6 @@
 #include <Core/ArchiveJob.h>
 #include <Core/Log.h>
+#include <Core/TemporaryFiles.h>
 #include <archive.h>
 #include <archive_entry.h>
 #include <algorithm>
@@ -128,27 +129,6 @@ static std::string WithoutExtension(const std::string &name) noexcept
     return stem;
 }
 
-// Folders in archives may be read only: they couldn't be moved nor emptied
-static void DeleteTree(const fs::path &path) noexcept
-{
-    std::error_code ec;
-
-    if (fs::is_directory(fs::symlink_status(path, ec)))
-    {
-        chmod(path.c_str(), 0700);
-        std::vector<fs::path> children;
-
-        for (const auto &child : fs::directory_iterator(path, ec))
-            children.emplace_back(child.path());
-
-        for (const auto &child : children)
-            DeleteTree(child);
-    }
-
-    if (::remove(path.c_str()) != 0 && errno != ENOENT)
-        Log(CZWarning, CZLN, "Can't delete {}: {}", path.string(), strerror(errno));
-}
-
 // Moves @p from to @p dir as "<name><extension>", or "<name> 2<extension>"… Empty: failed (errno)
 static fs::path MoveAsNew(const fs::path &from, const fs::path &dir, const std::string &name, const std::string &extension) noexcept
 {
@@ -195,85 +175,6 @@ static fs::path MoveAsNew(const fs::path &from, const fs::path &dir, const std::
         chmod(to.c_str(), st.st_mode & 07777);
 
     return to;
-}
-
-/* ---------------------------------------- Leftovers ---------------------------------------- */
-
-static constexpr const char *ExpandPrefix { ".expanding-" };
-static constexpr const char *CompressPrefix { ".compressing-" };
-
-static fs::path LinksDir() noexcept
-{
-    if (const char *state { getenv("XDG_STATE_HOME") }; state && state[0] == '/')
-        return fs::path(state) / "cz-desk/archives";
-
-    const char *home { getenv("HOME") };
-    return home && home[0] == '/' ? fs::path(home) / ".local/state/cz-desk/archives" : fs::path();
-}
-
-namespace
-{
-
-// The link to a job's temporary files, while they exist
-struct TemporaryLink
-{
-    fs::path link;
-
-    TemporaryLink(const fs::path &file) noexcept
-    {
-        std::error_code ec;
-        const fs::path dir { LinksDir() };
-
-        if (dir.empty())
-            return;
-
-        fs::create_directories(dir, ec);
-        link = dir / file.filename();
-        fs::create_symlink(fs::absolute(file, ec), link, ec);
-    }
-
-    ~TemporaryLink()
-    {
-        std::error_code ec;
-
-        if (!link.empty())
-            fs::remove(link, ec);
-    }
-};
-
-}
-
-void ArchiveJob::DeleteLeftovers() noexcept
-{
-    std::vector<fs::path> links;
-    std::error_code ec;
-
-    for (fs::directory_iterator it(LinksDir(), ec), end; !ec && it != end; it.increment(ec))
-        links.emplace_back(it->path());
-
-    if (links.empty())
-        return;
-
-    std::thread([links]{
-        for (const auto &link : links)
-        {
-            std::error_code ec;
-            const fs::path file { fs::read_symlink(link, ec) };
-            const std::string name { file.filename().string() };
-
-            // Only what a job makes
-            if (ec || !file.is_absolute() || (!name.starts_with(ExpandPrefix) && !name.starts_with(CompressPrefix)))
-                continue;
-
-            // Its disk may not be mounted now: the next time
-            if (!fs::exists(file.parent_path(), ec))
-                continue;
-
-            Log(CZInfo, CZLN, "Deleting {}, left by a job that didn't end", file.string());
-            DeleteTree(file);
-            fs::remove(link, ec);
-        }
-    }).detach();
 }
 
 /* ------------------------------------------- Job ------------------------------------------- */
@@ -407,12 +308,12 @@ bool ArchiveJob::expand() noexcept
     if (ec)
         return fail("The folder doesn’t exist.");
 
-    std::string temp { (dir / (std::string(ExpandPrefix) + "XXXXXX")).string() };
+    std::string temp { (dir / (std::string(TemporaryFiles::ExpandPrefix) + "XXXXXX")).string() };
 
     if (!mkdtemp(temp.data()))
         return fail(errno == ENOSPC ? "There isn’t enough free space." : "You don’t have permission to write in the folder.");
 
-    const TemporaryLink link { temp };
+    const TemporaryFiles::Link link { temp };
 
     // With the permissions any new folder gets (unlike the temporary one)
     const fs::path content { fs::path(temp) / "content" };
@@ -443,7 +344,7 @@ bool ArchiveJob::expand() noexcept
         }
     }
 
-    DeleteTree(temp);
+    TemporaryFiles::DeleteTree(temp);
     return ok && !m_result.empty();
 }
 
@@ -674,13 +575,13 @@ bool ArchiveJob::compress() noexcept
 
     /* Written next to where it goes */
 
-    std::string temp { (m_dir / (std::string(CompressPrefix) + "XXXXXX")).string() };
+    std::string temp { (m_dir / (std::string(TemporaryFiles::CompressPrefix) + "XXXXXX")).string() };
     m_fd = mkostemp(temp.data(), O_CLOEXEC);
 
     if (m_fd < 0)
         return fail(errno == ENOSPC ? "There isn’t enough free space." : "You don’t have permission to write in the folder.");
 
-    const TemporaryLink link { temp };
+    const TemporaryFiles::Link link { temp };
     bool ok { compressTo(m_fd, files) };
 
     if (close(m_fd) != 0 && ok)

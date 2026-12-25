@@ -1,9 +1,11 @@
 #include <Core/CopyJob.h>
 #include <Core/Log.h>
+#include <Core/TemporaryFiles.h>
 #include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
 #include <linux/fs.h>
+#include <optional>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -32,26 +34,49 @@ struct File
 
 }
 
-CopyJob::CopyJob(const std::vector<Item> &items, const fs::path &dir, const std::string &dirName, bool flush) noexcept :
-    m_items(items), m_dir(dir), m_dirName(dirName), m_flush(flush)
+// rename(), or as new: failing if there's something. Read only folders can't be moved to another
+// one: they're not for a moment
+static bool Rename(const fs::path &from, const fs::path &to, bool asNew) noexcept
+{
+    struct stat st {};
+    const bool locked { lstat(from.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && !(st.st_mode & S_IWUSR) &&
+                        chmod(from.c_str(), (st.st_mode & 07777) | S_IWUSR) == 0 };
+    int r { asNew ? renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) : rename(from.c_str(), to.c_str()) };
+
+    // Not in every file system. It was checked before
+    if (asNew && r != 0 && (errno == EINVAL || errno == ENOSYS || errno == EOPNOTSUPP))
+        r = rename(from.c_str(), to.c_str());
+
+    if (locked)
+    {
+        const int error { errno };
+        chmod((r == 0 ? to : from).c_str(), st.st_mode & 07777);
+        errno = error;
+    }
+
+    return r == 0;
+}
+
+CopyJob::CopyJob(const std::vector<Item> &items, const fs::path &dir, const std::string &dirName, bool flush, bool move) noexcept :
+    m_items(items), m_dir(dir), m_dirName(dirName), m_flush(flush), m_move(move)
 {
     std::error_code ec;
-    m_folders = m_items.size() == 1 && fs::is_directory(fs::symlink_status(m_items.front().first, ec));
+    m_folders = m_items.size() == 1 && fs::is_directory(fs::symlink_status(m_items.front().from, ec));
 }
 
 static std::string Named(const std::vector<CopyJob::Item> &items) noexcept
 {
-    return items.size() == 1 ? "“" + items.front().first.filename().string() + "”" : std::to_string(items.size()) + " items";
+    return items.size() == 1 ? "“" + items.front().from.filename().string() + "”" : std::to_string(items.size()) + " items";
 }
 
 std::string CopyJob::title() const noexcept
 {
-    return "Copying " + Named(m_items) + " to “" + m_dirName + "”";
+    return (m_move ? "Moving " : "Copying ") + Named(m_items) + " to “" + m_dirName + "”";
 }
 
 std::string CopyJob::failureTitle() const noexcept
 {
-    return Named(m_items) + " couldn’t be copied to “" + m_dirName + "”";
+    return Named(m_items) + (m_move ? " couldn’t be moved to “" : " couldn’t be copied to “") + m_dirName + "”";
 }
 
 std::vector<std::string> CopyJob::icons() const noexcept
@@ -62,14 +87,30 @@ std::vector<std::string> CopyJob::icons() const noexcept
     return { "text-x-generic", "application-octet-stream" };
 }
 
+// The temporary copy, by the name it'll have
+bool CopyJob::failErrno(const fs::path &file, int error) noexcept
+{
+    return FileJob::failErrno(!m_temp.empty() && file == m_temp ? m_tempTo : file, error);
+}
+
 bool CopyJob::run() noexcept
 {
+    if (m_move)
+    {
+        for (const Item &item : m_items)
+            if (m_cancelled || !(item.replace ? replace(item.from, item.to) : move(item.from, item.to)))
+                return false;
+
+        Log(CZInfo, CZLN, "Moved {} item(s) to {}", m_items.size(), m_dir.string());
+        return true;
+    }
+
     /* How much it is */
 
     UInt64 total { 0 };
 
     for (const auto &item : m_items)
-        if (!measure(item.first, total))
+        if (!measure(item.from, total))
             return false;
 
     m_total = total;
@@ -81,28 +122,123 @@ bool CopyJob::run() noexcept
     if (stat(m_dir.c_str(), &to) != 0 || statvfs(m_dir.c_str(), &disk) != 0)
         return failErrno(m_dir, errno);
 
-    if (lstat(m_items.front().first.c_str(), &from) == 0 && from.st_dev != to.st_dev && total > UInt64(disk.f_bavail) * disk.f_frsize)
+    if (lstat(m_items.front().from.c_str(), &from) == 0 && from.st_dev != to.st_dev && total > UInt64(disk.f_bavail) * disk.f_frsize)
         return fail("There isn’t enough free space in “" + m_dirName + "”.");
 
-    for (const auto &[source, copyPath] : m_items)
-    {
-        const bool ok { copy(source, copyPath) };
-
-        for (auto it = m_locked.rbegin(); ok && it != m_locked.rend(); it++)
-            chmod(it->first.c_str(), it->second);
-
-        m_locked.clear();
-
-        if (!ok)
-        {
-            undo();
+    for (const Item &item : m_items)
+        if (!copyItem(item))
             return false;
-        }
-
-        m_created.clear();
-    }
 
     Log(CZInfo, CZLN, "Copied {} item(s) to {}", m_items.size(), m_dir.string());
+    return true;
+}
+
+bool CopyJob::copyItem(const Item &item) noexcept
+{
+    std::optional<TemporaryFiles::Link> link;
+
+    // Next to the one it replaces, until it's complete
+    if (item.replace)
+    {
+        m_temp = TemporaryFiles::NewPath(item.to.parent_path(), TemporaryFiles::CopyPrefix);
+        m_tempTo = item.to;
+        link.emplace(m_temp);
+    }
+
+    bool ok { copy(item.from, item.replace ? m_temp : item.to) };
+
+    for (auto it = m_locked.rbegin(); ok && it != m_locked.rend(); it++)
+        chmod(it->first.c_str(), it->second);
+
+    m_locked.clear();
+
+    // Nothing was made: a socket, a device…
+    if (ok && item.replace && !m_created.empty())
+        ok = !m_cancelled && replace(m_temp, item.to);
+
+    if (!ok)
+    {
+        if (item.replace)
+            TemporaryFiles::DeleteTree(m_temp);
+        else
+            undo();
+    }
+
+    m_created.clear();
+    m_temp.clear();
+    return ok;
+}
+
+// Puts @p from in the place of @p to, in the same disk
+bool CopyJob::replace(const fs::path &from, const fs::path &to) noexcept
+{
+    struct stat st {}, existing {};
+
+    if (lstat(from.c_str(), &st) != 0)
+        return failErrno(from, errno);
+
+    const bool exists { lstat(to.c_str(), &existing) == 0 };
+
+    // At once, unless there are folders
+    if (!exists || (!S_ISDIR(st.st_mode) && !S_ISDIR(existing.st_mode)))
+    {
+        // The same file with two names (hard links): rename() leaves both
+        const bool same { exists && st.st_dev == existing.st_dev && st.st_ino == existing.st_ino };
+        return (same ? unlink(from.c_str()) == 0 : Rename(from, to, false)) ? true : failErrno(from, errno);
+    }
+
+    const fs::path old { TemporaryFiles::NewPath(to.parent_path(), TemporaryFiles::ReplacedPrefix) };
+
+    if (rename(to.c_str(), old.c_str()) != 0)
+        return failErrno(to, errno);
+
+    if (!Rename(from, to, false))
+    {
+        const int error { errno };
+        rename(old.c_str(), to.c_str());
+        return failErrno(from, error);
+    }
+
+    // Only from now on: until then it was the only one
+    const TemporaryFiles::Link link { old };
+    return TemporaryFiles::DeleteTree(old) ? true :
+        fail("It was replaced, but the old one couldn’t be deleted completely. What’s left is in the hidden folder “" + old.filename().string() + "”.");
+}
+
+// In the same disk. What's there stays, like in copy(), and so does what isn't moved because of it
+bool CopyJob::move(const fs::path &from, const fs::path &to) noexcept
+{
+    struct stat st {}, existing {};
+
+    if (m_cancelled)
+        return false;
+
+    if (lstat(from.c_str(), &st) != 0)
+        return failErrno(from, errno);
+
+    if (lstat(to.c_str(), &existing) != 0)
+        return Rename(from, to, true) ? true : failErrno(from, errno);
+
+    if (!S_ISDIR(st.st_mode) || !S_ISDIR(existing.st_mode))
+    {
+        Log(CZInfo, CZLN, "Not moving {}: {} exists", from.string(), to.string());
+        return true;
+    }
+
+    std::vector<fs::path> children;
+    std::error_code ec;
+
+    for (fs::directory_iterator it(from, ec), end; !ec && it != end; it.increment(ec))
+        children.emplace_back(it->path());
+
+    if (ec)
+        return failErrno(from, ec.value());
+
+    for (const auto &child : children)
+        if (!move(child, to / child.filename()))
+            return false;
+
+    rmdir(from.c_str()); // If nothing stayed in it
     return true;
 }
 

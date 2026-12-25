@@ -82,8 +82,19 @@ without its own. File choosers aren't affected.
 
 Copies (pasting, dropping files on another disk…) that take longer than a moment are shown in a window
 with their progress, the time left and a button to **cancel** them: the item being copied is deleted,
-those already copied stay. Files already there are never replaced: they're skipped, and folders with the
-same name are merged. Copies keep their modification date.
+those already copied stay. Copies keep their modification date.
+
+If there's an item with the same name, copying and moving ask what to do before starting:
+
+| Button        | What it does |
+|---------------|--------------|
+| **Keep Both** | The new one gets another name: `Notes 2.txt`. |
+| **Replace**   | The one there is deleted, once the new one is complete: it stays if the copy fails or is cancelled. |
+| **Merge**     | Only folders: adds what the folder doesn't have. The files already in it stay. |
+| **Skip**      | Leaves this item out (if there are several). |
+| **Stop**      | Nothing is copied nor moved. |
+
+*Apply to All* does the same with the rest. Replacing all files doesn't replace folders: those are asked about apart.
 
 ## Archives
 

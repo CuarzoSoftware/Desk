@@ -34,6 +34,8 @@ Desktop for Cuarzo OS, built on Marco (Wayland layer shell). It has three jobs:
   disks also have Launch Terminal from Here.
 - Right click the desktop for New Folder, the background options, Clean Up, Open Desktop Folder or
   Launch Terminal from Here.
+- Disks (USB sticks, memory cards…) are mounted when they're connected, or at login. Not the internal
+  ones, nor encrypted disks.
 - The desktop refreshes when the folder changes or a disk is mounted or unmounted.
 
 ## Folder windows
@@ -172,7 +174,7 @@ The `[Positions]` section holds the cells of the icons you moved. Desk writes it
 
 - A compositor with `wlr-layer-shell`.
 - `shared-mime-info`, for file types.
-- `udisksctl`, to eject disks.
+- UDisks (`udisks2`), to mount the disks that are connected and to eject them.
 - `libarchive` (3.6 or later), for archives.
 
 ## License

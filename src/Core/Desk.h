@@ -29,6 +29,8 @@ class InfoWindow;
 class FolderScanner;
 class ViewOptionsWindow;
 class Archiver;
+class AutoMounter;
+class MountsWatcher;
 class FileJobs;
 class Transfers;
 class FileChooserPortal;
@@ -212,6 +214,9 @@ public:
 
     /// Moves and copies files, asking about those already there (see transfer()).
     std::unique_ptr<Transfers> transfers;
+
+    /// Mounts the disks that are connected.
+    std::unique_ptr<AutoMounter> autoMounter;
 
     /// Expands archives and compresses files.
     std::unique_ptr<Archiver> archiver;
@@ -415,7 +420,8 @@ private:
 
     Int32 m_inotify { -1 };
     Int32 m_desktopWatch { -1 }, m_configWatch { -1 };
-    std::shared_ptr<CZEventSource> m_inotifySource, m_mountsSource;
+    std::shared_ptr<CZEventSource> m_inotifySource;
+    std::unique_ptr<MountsWatcher> m_mountsWatcher;
     std::unique_ptr<CZTimer> m_rescanTimer; // Created once the CZCore exists (MApp)
     std::shared_ptr<CZBus> m_bus;
     std::unique_ptr<FileChooserPortal> m_fileChooser; // Apps' Open and Save dialogs (xdg-desktop-portal)

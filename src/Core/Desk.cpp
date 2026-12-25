@@ -3,6 +3,7 @@
 #include <CZ/Core/Utils/CZProcess.h>
 #include <Core/Desk.h>
 #include <Core/Archiver.h>
+#include <Core/AutoMounter.h>
 #include <Core/FileJobs.h>
 #include <Core/Transfers.h>
 #include <Core/FileChooserPortal.h>
@@ -11,6 +12,7 @@
 #include <Core/Log.h>
 #include <Surfaces/Background.h>
 #include <Core/MenuBar.h>
+#include <Core/MountsWatcher.h>
 #include <Window/FolderWindow.h>
 #include <Window/InfoWindow.h>
 #include <Window/ViewOptionsWindow.h>
@@ -107,10 +109,12 @@ Desk::Desk() noexcept
 
     menuBar = std::make_unique<MenuBar>();
     initBus();
+    autoMounter = std::make_unique<AutoMounter>();
 }
 
 Desk::~Desk() noexcept
 {
+    autoMounter.reset();
     m_wallpaper.reset();
     m_fileChooser.reset();
     archiver.reset();
@@ -838,13 +842,7 @@ void Desk::initWatches() noexcept
         });
     }
 
-    // Mounts: /proc/self/mountinfo reports changes as an exceptional condition.
-    const int mounts { ::open("/proc/self/mountinfo", O_RDONLY | O_CLOEXEC) };
-
-    if (mounts >= 0)
-        m_mountsSource = CZEventSource::Make(mounts, EPOLLPRI | EPOLLERR, CZOwn::Own, [this](int, UInt32, CZEventSource*){
-            scheduleRescan();
-        });
+    m_mountsWatcher = std::make_unique<MountsWatcher>([this]{ scheduleRescan(); });
 }
 
 void Desk::scheduleRescan() noexcept
@@ -913,24 +911,11 @@ std::vector<DeskEntry> Desk::scanVolumes() noexcept
 {
     std::vector<DeskEntry> volumes;
 
-    // Re-reading through the watched fd acknowledges the change.
-    std::string content;
-
-    if (m_mountsSource)
-    {
-        lseek(m_mountsSource->fd(), 0, SEEK_SET);
-        char buf[4096];
-        ssize_t n;
-
-        while ((n = read(m_mountsSource->fd(), buf, sizeof(buf))) > 0)
-            content.append(buf, size_t(n));
-    }
-
     // The system disk first (like "Macintosh HD"), then removable media mounted by udisks (or
     // similar): /run/media/<user>/<label> or /media/...
     DeskEntry system;
     const std::string runMedia { "/run/media/" + xdgkit->username() + "/" };
-    std::istringstream lines { content };
+    std::ifstream lines { "/proc/self/mountinfo" };
     std::string line;
 
     while (std::getline(lines, line))

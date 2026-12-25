@@ -22,8 +22,9 @@ install_data(
 install_data('data/cz-desk.portal', install_dir : get_option('portal_data_dir') / 'portals')
 
 # Its desktop entry: the icon and name of its windows (e.g. in Crystals' window switcher). Not
-# listed in Launchpad (NoDisplay), its Exec opens a window of the running Desk
-install_data('data/org.cuarzo.Desk.desktop', install_dir : get_option('datadir') / 'applications')
+# listed in Launchpad (NoDisplay), its Exec opens a window of the running Desk. And Archive Utility's:
+# archives opened with it are expanded by the running Desk
+install_data('data/org.cuarzo.Desk.desktop', 'data/org.cuarzo.ArchiveUtility.desktop', install_dir : get_option('datadir') / 'applications')
 
 cz_core_dep         = dependency('cz-core', fallback:['cz-core', 'cz_core_dep'])
 cz_skia_dep         = dependency('cz-skia', fallback:['cz-skia', 'cz_skia_dep'], include_type: 'system')
@@ -33,6 +34,7 @@ cz_marco_dep        = dependency('cz-marco', fallback:['cz-marco', 'cz_marco_dep
 cz_xdgkit_dep       = dependency('cz-xdgkit', fallback:['cz-xdgkit', 'cz_xdgkit_dep'])
 cz_asset_broker_dep = dependency('cz-asset-broker', fallback:['cz-asset-broker', 'cz_asset_broker_dep'])
 cz_heaven_client_dep = dependency('cz-heaven-client', fallback:['cz-heaven', 'cz_heaven_client_dep'])
+libarchive_dep      = dependency('libarchive', version : '>=3.6') # Archives (see Archiver)
 
 executable(
     'cz-desk',
@@ -47,7 +49,8 @@ executable(
         cz_marco_dep,
         cz_xdgkit_dep,
         cz_heaven_client_dep,
-        cz_asset_broker_dep
+        cz_asset_broker_dep,
+        libarchive_dep
     ],
     install : true)
 

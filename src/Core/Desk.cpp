@@ -2,6 +2,9 @@
 #include <CZ/Marco/MApp.h>
 #include <CZ/Core/Utils/CZProcess.h>
 #include <Core/Desk.h>
+#include <Core/Archiver.h>
+#include <Core/CopyJob.h>
+#include <Core/FileJobs.h>
 #include <Core/FileChooserPortal.h>
 #include <Core/WallpaperPortal.h>
 #include <CZ/Core/CZTime.h>
@@ -67,6 +70,8 @@ Desk::Desk() noexcept
     m_rescanTimer = std::make_unique<CZTimer>([this](CZTimer *){ rescan(); });
     scanner = std::make_unique<FolderScanner>();
     details = std::make_unique<ItemDetails>();
+    jobs = std::make_unique<FileJobs>();
+    archiver = std::make_unique<Archiver>();
 
     xdgkit = XDGKit::Make();
     settings.load();
@@ -107,6 +112,8 @@ Desk::~Desk() noexcept
 {
     m_wallpaper.reset();
     m_fileChooser.reset();
+    archiver.reset();
+    jobs.reset();
     m_viewOptions.reset();
     m_infoWindows.clear();
     m_windows.clear();
@@ -657,6 +664,22 @@ static int ShowFoldersMethod(sd_bus_message *m, void *, sd_bus_error *) { return
 static int ShowItemsMethod(sd_bus_message *m, void *, sd_bus_error *) { return ShowURIs(m, ShowMode::Items); }
 static int ShowItemPropertiesMethod(sd_bus_message *m, void *, sd_bus_error *) { return ShowURIs(m, ShowMode::Properties); }
 
+// org.cuarzo.Desk Expand: an archive opened with Archive Utility from another app
+static int ExpandMethod(sd_bus_message *m, void *, sd_bus_error *) noexcept
+{
+    const char *uri { nullptr };
+
+    if (const int r { sd_bus_message_read(m, "s", &uri) }; r < 0)
+        return r;
+
+    if (const fs::path path { Desk::PathFromURI(uri) }; !path.empty())
+        GetDesk()->archiver->expand({ path });
+    else
+        Log(CZWarning, CZLN, "Expand: not a local file: {}", uri);
+
+    return sd_bus_reply_method_return(m, "");
+}
+
 static const sd_bus_vtable FileManagerVTable[]
 {
     SD_BUS_VTABLE_START(0),
@@ -671,6 +694,7 @@ static const sd_bus_vtable DeskVTable[]
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("NewWindow", "", "", NewWindowMethod, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("OpenTrash", "", "", OpenTrashMethod, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("Expand", "s", "", ExpandMethod, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END
 };
 
@@ -1153,7 +1177,17 @@ bool Desk::Spawn(const std::vector<std::string> &args) noexcept
 
 std::vector<std::shared_ptr<const XDGDesktopEntry>> Desk::appsFor(const DeskEntry &entry) noexcept
 {
-    return xdgkit->mimeDatabase().apps(entry.mimeType);
+    auto &mime { xdgkit->mimeDatabase() };
+    auto apps { mime.apps(entry.mimeType) };
+
+    if (Archiver::IsArchive(entry.mimeType) && !mime.userDefaultApp(entry.mimeType))
+        if (auto utility { xdgkit->desktopEntry(ArchiveUtilityId) })
+        {
+            std::erase_if(apps, [](const auto &app){ return app->id == ArchiveUtilityId; });
+            apps.insert(apps.begin(), std::move(utility));
+        }
+
+    return apps;
 }
 
 std::unordered_set<std::string> Desk::open(const std::vector<const DeskEntry*> &entries, const std::unordered_map<std::string, IconOrigin> *origins) noexcept
@@ -1185,8 +1219,9 @@ std::unordered_set<std::string> Desk::open(const std::vector<const DeskEntry*> &
         }
 
         // Files: with their default app, all of an app's at once (below)
-        if (auto app { xdgkit->mimeDatabase().defaultApp(e->mimeType) })
+        if (const auto apps { appsFor(*e) }; !apps.empty())
         {
+            const auto &app { apps.front() };
             Log(CZInfo, CZLN, "Opening {} ({}) with {}", e->path.string(), e->mimeType, app->id);
             auto group { std::find_if(byApp.begin(), byApp.end(), [&app](const auto &g){ return g.first->id == app->id; }) };
 
@@ -1195,6 +1230,13 @@ std::unordered_set<std::string> Desk::open(const std::vector<const DeskEntry*> &
             else
                 group->second.emplace_back(e->path);
 
+            continue;
+        }
+
+        // Its desktop entry isn't installed
+        if (Archiver::IsArchive(e->mimeType))
+        {
+            archiver->expand({ e->path });
             continue;
         }
 
@@ -1221,6 +1263,14 @@ void Desk::openWith(const DeskEntry &entry, std::shared_ptr<const XDGDesktopEntr
 void Desk::launch(std::shared_ptr<const XDGDesktopEntry> app, const std::vector<fs::path> &files) noexcept
 {
     const std::string id { app->id };
+
+    // It's Desk itself
+    if (id == ArchiveUtilityId)
+    {
+        archiver->expand(files);
+        return;
+    }
+
     MApp::Get()->requestActivationToken([this, app = std::move(app), files](const std::string &token){
         if (app->launch(app->exec, files, nullptr, token))
             announceLaunch(*app);
@@ -1557,9 +1607,9 @@ void Desk::transfer(const std::vector<std::filesystem::path> &files, const std::
     if (ec || !std::filesystem::is_directory(target, ec) || stat(target.c_str(), &targetStat) != 0)
         return;
 
-    // cp/mv: without replacing what's there (-n), into the folder (-t), recursive copies.
+    // mv: without replacing what's there (-n), into the folder (-t). At once, it's in the same disk
     std::vector<std::string> moves { "mv", "-n", "-t", target.string(), "--" };
-    std::vector<std::string> copies { "cp", "-rn", "-t", target.string(), "--" };
+    std::vector<CopyJob::Item> copies;
     const size_t fixed { moves.size() };
 
     for (const auto &file : files)
@@ -1593,13 +1643,13 @@ void Desk::transfer(const std::vector<std::filesystem::path> &files, const std::
                 dest = target / (base + " copy " + std::to_string(n) + ext);
 
             Log(CZInfo, CZLN, "Copying {} to {}", src.string(), dest.string());
-            Spawn({ "cp", "-rn", "--", src.string(), dest.string() });
+            copies.emplace_back(src, dest);
             continue;
         }
 
         // Like Finder: moving to another disk copies.
         if (copy || srcStat.st_dev != targetStat.st_dev)
-            copies.emplace_back(src.string());
+            copies.emplace_back(src, target / src.filename());
         else if (src.parent_path() != target) // Not where it already is
             moves.emplace_back(src.string());
     }
@@ -1610,10 +1660,12 @@ void Desk::transfer(const std::vector<std::filesystem::path> &files, const std::
         Spawn(moves);
     }
 
-    if (copies.size() > fixed)
+    if (!copies.empty())
     {
-        Log(CZInfo, CZLN, "Copying {} item(s) into {}", copies.size() - fixed, target.string());
-        Spawn(copies);
+        Log(CZInfo, CZLN, "Copying {} item(s) into {}", copies.size(), target.string());
+        const std::string path { target.string() };
+        const bool removable { path.starts_with("/run/media/") || path.starts_with("/media/") };
+        jobs->add(std::make_unique<CopyJob>(copies, target, displayName(target), removable));
     }
 }
 

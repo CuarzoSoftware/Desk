@@ -240,7 +240,7 @@ void WallpaperPortal::showPreview(sd_bus_message *m, const std::string &handle, 
     if (const std::string_view p { parent }; p.starts_with("wayland:"))
         dialog.setForeignParent(std::string(p.substr(8)));
 
-    dialog.setMapped(true);
+    dialog.open();
     dialog.activate();
 }
 

@@ -6,6 +6,7 @@
 #include <Surfaces/Background.h>
 #include <Core/Desk.h>
 #include <Core/Log.h>
+#include <Core/Archiver.h>
 #include <Core/MenuBar.h>
 #include <CZ/Marco/MScreen.h>
 #include <CZ/XDG/XDGDesktopEntry.h>
@@ -1160,6 +1161,7 @@ void Background::openItemsMenu(const CZPointerButtonEvent &event) noexcept
             menu.addAction("Set Desktop Picture", [path = first->path]{ GetDesk()->setPicture(path); });
         }
 
+        Archiver::AddMenuItems(menu, entries, nullptr);
         menu.addDivider();
 
         const bool hasFiles { std::any_of(entries.begin(), entries.end(), [](const DeskEntry *e){ return e->kind == DeskEntry::Kind::File; }) };

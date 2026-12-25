@@ -4,6 +4,7 @@
 #include <CZ/XDG/XDGKit.h>
 #include <CZ/XDG/XDGDesktopEntry.h>
 #include <Core/Desk.h>
+#include <Core/Archiver.h>
 #include <algorithm>
 
 namespace fs = std::filesystem;
@@ -12,7 +13,8 @@ namespace fs = std::filesystem;
  * A folder window's commands: its menus in the global menu bar, modeled after Finder's, shown while
  * it's the active window (the desktop's are MenuBar's), and their shortcuts.
  *
- * - File: New Window, New Folder, Open, Open in New Window, Get Info, Find, Rename, Move to Trash, Close Window
+ * - File: New Window, New Folder, Open, Open in New Window, Get Info, Find, Expand, Compress, Compress As…,
+ *   Rename, Move to Trash, Close Window
  * - Edit: Cut, Copy, Paste (files, see Desk::copyFiles()), Select All (Undo and Redo disabled)
  * - View: as Icons / as List, Sort By (Name, Date Modified, Size, Kind), Show Hidden Files, Show View Options
  * - Go: Back, Forward, Enclosing Folder, the user folders and Computer
@@ -107,6 +109,11 @@ void FolderWindow::makeMenus() noexcept
         const auto entries { selectedEntries() };
         return entries.size() == 1 && entries.front()->kind == DeskEntry::Kind::File && !entries.front()->launcher;
     });
+    const auto compressible { [this]{ return !Archiver::Compressible(selectedEntries()).empty(); } };
+    commands.add("expand", "Expand", "", [this]{ GetDesk()->archiver->expand(Archiver::Expandable(selectedEntries())); },
+                 [this]{ return !Archiver::Expandable(selectedEntries()).empty(); });
+    commands.add("compress", "Compress", "", [this]{ GetDesk()->archiver->compress(Archiver::Compressible(selectedEntries())); }, compressible);
+    commands.add("compress-as", "Compress As…", "", [this]{ GetDesk()->archiver->askCompress(Archiver::Compressible(selectedEntries()), this); }, compressible);
     commands.add("trash", "Move to Trash", "⌃⌫", [this]{ trashSelection(); }, anyFile);
     commands.add("close", "Close Window", "⌃W", [this]{ setMapped(false); }); // Destroyed by Desk
 
@@ -119,7 +126,7 @@ void FolderWindow::makeMenus() noexcept
     commands.add("select-all", "Select All", "⌃A", [this]{ selectAll(); });
 
     std::vector<MCommands::Menu> menus {
-        { "File", { "new-window", "new-folder", "-", "open", "open-new-window", "-", "info", "-", "find", "-", "rename", "trash", "-", "close" } },
+        { "File", { "new-window", "new-folder", "-", "open", "open-new-window", "-", "info", "-", "find", "-", "expand", "compress", "compress-as", "-", "rename", "trash", "-", "close" } },
         { "Edit", { "undo", "redo", "-", "cut", "copy", "paste", "select-all" } } };
     addViewAndGo(menus);
     commands.setMenuBar(menus);

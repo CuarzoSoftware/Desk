@@ -28,6 +28,8 @@ class FolderWindow;
 class InfoWindow;
 class FolderScanner;
 class ViewOptionsWindow;
+class Archiver;
+class FileJobs;
 class FileChooserPortal;
 class WallpaperPortal;
 /// Where something was opened from on the desktop: an icon's rect, in global coordinates.
@@ -204,6 +206,12 @@ public:
     /// Reads folders in the background (folder windows).
     std::unique_ptr<FolderScanner> scanner;
 
+    /// Copies and archives in progress, in the background.
+    std::unique_ptr<FileJobs> jobs;
+
+    /// Expands archives and compresses files.
+    std::unique_ptr<Archiver> archiver;
+
     /// Item info and folder sizes, read in the background.
     std::unique_ptr<ItemDetails> details;
 
@@ -263,7 +271,8 @@ public:
     /// is shown wherever it opens, like apps launched from the dock.
     void announceLaunch(const XDGDesktopEntry &app) noexcept;
 
-    /// Apps that can open @p entry, the default one first.
+    /// Apps that can open @p entry, the default one first. Archives are expanded in Desk (see
+    /// Archiver) unless the user chose another app for them.
     std::vector<std::shared_ptr<const XDGDesktopEntry>> appsFor(const DeskEntry &entry) noexcept;
 
     /// Where the files in the trash are (`$XDG_DATA_HOME/Trash/files`): shown as "Trash" in a folder window.
@@ -284,7 +293,8 @@ public:
     /**
      * @brief Moves or copies files into the folder @p dir (files dropped on a folder or disk).
      *
-     * Runs in the background (never overwriting files already there). Like Finder, moving files
+     * Runs in the background, copies showing their progress (see FileJobs), never overwriting
+     * files already there. Like Finder, moving files
      * from another disk copies them. Files already in @p dir (moving) and @p dir itself or its
      * parents are skipped.
      */
@@ -358,6 +368,9 @@ public:
     /// Emitted after the icon size or the positions change from outside (settings file edited).
     CZSignal<> onIconsChanged;
 
+    /// Reads the desktop folder again soon.
+    void scheduleRescan() noexcept;
+
 private:
     void onScreenPlugged(MScreen &screen) noexcept;
     void onScreenUnplugged(MScreen &screen) noexcept;
@@ -368,7 +381,6 @@ private:
     void initBus() noexcept;
     void initDesktopDir() noexcept;
     void initWatches() noexcept;
-    void scheduleRescan() noexcept;
     void rescan() noexcept;
     std::vector<DeskEntry> scanVolumes() noexcept;
     std::vector<DeskEntry> scanFiles() noexcept;

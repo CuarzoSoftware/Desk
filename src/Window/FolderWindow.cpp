@@ -1,6 +1,7 @@
 #include <CZ/Core/CZMouseSettings.h>
 #include <Window/FolderWindow.h>
 #include <Core/Log.h>
+#include <Core/Archiver.h>
 #include <Core/FolderScanner.h>
 #include <Core/FileSearch.h>
 #include <CZ/AK/AKApp.h>
@@ -2627,6 +2628,13 @@ void FolderWindow::openItemsMenu(const CZPointerButtonEvent &event) noexcept
             menu.addDivider();
             menu.addAction("Set Desktop Picture", [path = first.path]{ GetDesk()->setPicture(path); });
         }
+
+        std::vector<const DeskEntry*> all;
+
+        for (const DeskEntry &e : copies)
+            all.emplace_back(&e);
+
+        Archiver::AddMenuItems(menu, all, this);
 
         // The clipboard (see Desk::copyFiles())
         if (std::any_of(copies.begin(), copies.end(), [](const DeskEntry &e){ return e.kind == DeskEntry::Kind::File; }))

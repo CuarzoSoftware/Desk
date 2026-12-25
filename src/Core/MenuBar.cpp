@@ -1,5 +1,6 @@
 #include <Core/MenuBar.h>
 #include <Core/Desk.h>
+#include <Core/Archiver.h>
 #include <Core/Log.h>
 #include <Core/Settings.h>
 #include <Surfaces/Background.h>
@@ -81,6 +82,9 @@ MenuBar::MenuBar() noexcept
         else
             desk->showInfo(desk->desktopDir());
     });
+    c.add("expand", "Expand", "", [desk]{ desk->archiver->expand(Archiver::Expandable(Selection())); }, []{ return !Archiver::Expandable(Selection()).empty(); });
+    c.add("compress", "Compress", "", [desk]{ desk->archiver->compress(Archiver::Compressible(Selection())); }, file);
+    c.add("compress-as", "Compress As…", "", [desk]{ desk->archiver->askCompress(Archiver::Compressible(Selection()), nullptr); }, file);
     c.add("trash", "Move to Trash", "⌃⌫", []{ if (auto *bg { Icons() }) bg->trashSelection(); }, file);
     c.add("eject", "Eject", "⌃E", [desk]{
         for (const DeskEntry *e : Selection())
@@ -187,7 +191,7 @@ MenuBar::MenuBar() noexcept
     desk->marco->setQuitHandler([]{ Log(CZInfo, CZLN, "Ignoring Quit: the desktop keeps running"); });
 
     c.setMenuBar({
-        { "File", { "new-window", "new-folder", "-", "open", ">Open With", "@open-with", "<", "-", "info", "-", "trash", "eject", "-", "set-picture" } },
+        { "File", { "new-window", "new-folder", "-", "open", ">Open With", "@open-with", "<", "-", "info", "-", "expand", "compress", "compress-as", "-", "trash", "eject", "-", "set-picture" } },
         { "Edit", { "undo", "redo", "-", "cut", "copy", "paste", "select-all" } },
         view, go });
     c.activate();

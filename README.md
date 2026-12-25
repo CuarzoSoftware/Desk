@@ -78,6 +78,30 @@ Finder's. It follows the window you're on, and changes are seen right away.
 What you change is only for that folder. **Use as Defaults** makes it the options of every folder
 without its own. File choosers aren't affected.
 
+## Copying files
+
+Copies (pasting, dropping files on another disk…) that take longer than a moment are shown in a window
+with their progress, the time left and a button to **cancel** them: the item being copied is deleted,
+those already copied stay. Files already there are never replaced: they're skipped, and folders with the
+same name are merged. Copies keep their modification date.
+
+## Archives
+
+Opening an archive expands it next to it, like macOS's Archive Utility: a single item as it is, several
+in a folder named after the archive. Right click for **Expand** too, **Compress** (into a ZIP) or
+**Compress As…**, which asks for the name, the format and how much to compress.
+
+- **Expands** ZIP, 7-Zip, RAR, TAR (gzip, bzip2, XZ, Zstandard, LZ4, lzip…), CAB, LHA, cpio and XAR, and
+  single compressed files (e.g. `notes.txt.gz`). Passwords are asked for (only ZIPs' are supported).
+- **Compresses** into ZIP, 7-Zip and TAR with gzip, XZ, Zstandard or bzip2.
+- What takes longer than a moment is shown in a window, with its progress, the time left and a button
+  to **cancel** it. Closing the window doesn't stop it.
+- Existing files are never replaced ("Photos 2"), and cancelled or failed ones leave nothing behind.
+- If nothing can be written next to the archive (e.g. it's on a read only disk), it's expanded on the
+  desktop.
+
+Another app can be the default for them (**Get Info > Open with > Change All…**).
+
 ## Get Info
 
 ⌃I (Ctrl+I), **File > Get Info** or the right click menu shows the info of the selected files,
@@ -138,6 +162,7 @@ The `[Positions]` section holds the cells of the icons you moved. Desk writes it
 - A compositor with `wlr-layer-shell`.
 - `shared-mime-info`, for file types.
 - `udisksctl`, to eject disks.
+- `libarchive` (3.6 or later), for archives.
 
 ## License
 

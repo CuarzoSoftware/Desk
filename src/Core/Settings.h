@@ -3,6 +3,7 @@
 
 #include <set>
 #include <Core/Types.h>
+#include <Core/ViewOptions.h>
 #include <CZ/AK/AKPicture.h>
 #include <CZ/AK/AKDesktopBackground.h>
 #include <CZ/skia/core/SkPoint.h>
@@ -30,6 +31,11 @@
  * [Icons]
  * Size=64
  * SortBy=Custom
+ * GridSpacing=16
+ * TextSize=13
+ * Label=Bottom
+ * ItemInfo=false
+ * Preview=true
  *
  * [Windows]
  * View=Grid
@@ -37,6 +43,19 @@
  * DateWidth=180
  * SizeWidth=84
  * KindWidth=150
+ *
+ * [IconView]
+ * Size=64
+ * Sort=Name
+ *
+ * [ListView]
+ * IconSize=16
+ * Columns=Date,Size,Kind
+ *
+ * [Folder %2Fhome%2Fuser%2FPictures]
+ * AlwaysOpen=Icons
+ * Browse=true
+ * Icons.Size=128
  *
  * [Favorites]
  * 0=/home/user
@@ -51,6 +70,10 @@
  * wallpaper chosen in Settings, maybe with a `NightPicture` shown in dark mode (`Appearance`
  * `Automatic`), or always (`Night`; `Day`: never). `Fit` is `Cover` (fills the screen, cropping), `Contain` (whole picture, the color around it) or
  * `Fill` (stretched). `SortBy` is `Custom` (the positions below), `Name`, `Kind` or `Size`. `View` is how folder windows show the files: `Grid` or `List`, and the `*Width` keys the widths of the list's columns.
+ *
+ * How the files are shown (see ViewOptionsWindow): `[Icons]` on the desktop, `[IconView]` and
+ * `[ListView]` in folder windows (the defaults). A `[Folder <percent-encoded path>]` has a folder's own
+ * ones (`Icons.*`, `List.*`), and the view it always opens in (`AlwaysOpen`), and the folders in it too (`Browse`).
  * Positions are grid cells, columns counted from the right edge. Their keys are percent-encoded
  * item keys (see DeskEntry::key).
  */
@@ -89,7 +112,22 @@ public:
     /// Background color: behind the picture, or the whole background without one. Always opaque.
     SkColor color { DESK_DEFAULT_COLOR };
 
-    Int32 iconSize { DESK_ICON_SIZE_DEFAULT };
+    /// How the desktop's icons are shown.
+    IconOptions icons;
+
+    /// How the files of folder windows are shown in each view, unless the folder has its own (see folders).
+    IconViewOptions iconView;
+    ListViewOptions listOptions;
+
+    /// The folders with options of their own, by path (see FolderWindow::Normalized()).
+    std::map<std::string, FolderOptions> folders;
+
+    /// The options of @p dir (none of its own: nullptr).
+    const FolderOptions *folderOptions(const std::filesystem::path &dir) const noexcept;
+
+    /// The view @p dir is always shown in: its own, or that of the closest folder it's in with
+    /// FolderOptions::browse. Any: none.
+    FolderOptions::View alwaysOpenView(const std::filesystem::path &dir) const noexcept;
 
     SortBy sortBy { SortBy::Custom };
 

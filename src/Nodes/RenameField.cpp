@@ -39,7 +39,7 @@ RenameField::RenameField(AKNode *parent, Style style) noexcept :
         layout().setPadding(YGEdgeHorizontal, DESK_LABEL_PADDING_X);
         setStrokeWidth(2);
         updateColors();
-        text.setFontSize(DESK_WINDOW_LABEL_FONT_SIZE);
+        text.setFontSize(DESK_LABEL_FONT_SIZE);
         editor.setTextStyle(text);
         editor.setTextColor(AKTheme::Label);
         editor.setSelectionColor(CZAdaptiveColor(0xFFB3D7FF, 0xFF3F638B));
@@ -60,6 +60,7 @@ RenameField::RenameField(AKNode *parent, Style style) noexcept :
         editor.setTextAlign(TextAlign::kLeft);
     }
 
+    m_text = text;
     editor.setEditable(true);
 
     editor.onSubmit.subscribe(this, [this]{ commit(); });
@@ -69,6 +70,18 @@ RenameField::RenameField(AKNode *parent, Style style) noexcept :
         if (active() && !m_ending && !commit())
             cancel();
     });
+}
+
+void RenameField::setTextOptions(Int32 fontSize, bool leftAligned) noexcept
+{
+    m_text.setFontSize(SkScalar(fontSize));
+    editor.setTextStyle(m_text);
+
+    if (m_style == Style::List)
+        return;
+
+    layout().setAlignItems(leftAligned ? YGAlignFlexStart : YGAlignCenter);
+    editor.setTextAlign(leftAligned ? TextAlign::kLeft : TextAlign::kCenter);
 }
 
 void RenameField::begin(const DeskEntry &entry, const SkIRect &box, std::function<void(bool editing)> editing) noexcept

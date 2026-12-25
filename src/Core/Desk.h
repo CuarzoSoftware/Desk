@@ -4,6 +4,7 @@
 #include <Core/Types.h>
 #include <Core/Assets.h>
 #include <Core/Settings.h>
+#include <Core/ItemDetails.h>
 #include <CZ/Marco/MApp.h>
 #include <CZ/Marco/Roles/MLayerSurface.h>
 #include <CZ/XDG/XDGKit.h>
@@ -26,6 +27,7 @@ class MenuBar;
 class FolderWindow;
 class InfoWindow;
 class FolderScanner;
+class ViewOptionsWindow;
 class FileChooserPortal;
 class WallpaperPortal;
 /// Where something was opened from on the desktop: an icon's rect, in global coordinates.
@@ -53,7 +55,8 @@ struct DeskEntry
     bool internal { false };     ///< The system disk (mounted at /): can't be ejected
     bool usb { false };          ///< Connected through USB
 
-    UInt64 size { 0 };           ///< Bytes (regular files)
+    UInt64 size { 0 };           ///< Bytes (regular files, and folders if sized)
+    bool sized { false };        ///< A folder whose size is known (see ItemDetails::folderSize())
     std::time_t modified { 0 };  ///< Last modification (0: unknown)
     std::string kindName;        ///< e.g. "PNG image" (sorting by kind)
 
@@ -201,8 +204,25 @@ public:
     /// Reads folders in the background (folder windows).
     std::unique_ptr<FolderScanner> scanner;
 
+    /// Item info and folder sizes, read in the background.
+    std::unique_ptr<ItemDetails> details;
+
     /// The name a folder is shown with: the disk's name for mount points, the file name otherwise.
     std::string displayName(const std::filesystem::path &dir) const noexcept;
+
+    /// How the desktop's icons are shown. @p save: false while a slider is being dragged.
+    void setIconOptions(const IconOptions &options, bool save = true) noexcept;
+
+    /// Tells the folder windows that how files are shown changed (in Settings), and saves it if @p save.
+    void viewOptionsChanged(bool save = true) noexcept;
+
+    /// Shows the View Options window for @p window (nullptr: for the desktop), or closes it.
+    void toggleViewOptions(FolderWindow *window) noexcept;
+    bool showsViewOptions() const noexcept;
+
+    /// The user is on @p window now (nullptr: the desktop): the View Options window, if it's
+    /// shown, is about it.
+    void viewOptionsFollow(FolderWindow *window) noexcept;
 
     /// Desktop icon size (clamped, saved).
     void setIconSize(Int32 size) noexcept;
@@ -235,6 +255,9 @@ public:
     /// Launches @p app with @p files, because of the user's latest click or key press: it can come
     /// forward if it's already running (see MApp::requestActivationToken()).
     void launch(std::shared_ptr<const XDGDesktopEntry> app, const std::vector<std::filesystem::path> &files = {}) noexcept;
+
+    /// Opens a window of the default terminal (see XDGTerminal, chosen in Settings) in the folder @p dir.
+    void openTerminal(const std::filesystem::path &dir) noexcept;
 
     /// Tells Crystals the user launched @p app (AppLaunched on org.cuarzo.Desk): its first window
     /// is shown wherever it opens, like apps launched from the dock.
@@ -317,13 +340,17 @@ public:
     static std::string FormatBytes(UInt64 bytes) noexcept;
 
     /// E.g. "Today at 10:32", "Yesterday at 18:05", "3 Nov 2026 at 09:14" (like Finder's lists).
-    static std::string FormatDate(std::time_t time) noexcept;
+    /// Without @p relative, always the date.
+    static std::string FormatDate(std::time_t time, bool relative = true) noexcept;
 
     /// Emitted after entries() change (files added/removed/renamed, disks mounted/unmounted).
     CZSignal<> onEntriesChanged;
 
     /// Emitted after the background settings change.
     CZSignal<> onBackgroundChanged;
+
+    /// Emitted after how folder windows show their files changes (see Settings::iconView, listOptions and folders).
+    CZSignal<> onViewOptionsChanged;
 
     /// Emitted while the list view's columns are resized (see Settings::listColumns), in any window.
     CZSignal<> onListColumnsChanged;
@@ -365,6 +392,7 @@ private:
     // Closed windows are destroyed later (not from their own handlers)
     std::vector<std::unique_ptr<FolderWindow>> m_windows;
     std::vector<std::unique_ptr<InfoWindow>> m_infoWindows;
+    std::unique_ptr<ViewOptionsWindow> m_viewOptions;
     std::unique_ptr<CZTimer> m_windowsTimer;
     std::unique_ptr<CZTimer> m_deactivatedTimer; // See windowDeactivated()
     void destroyClosedWindows() noexcept;

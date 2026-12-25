@@ -80,6 +80,181 @@ static bool ParseColor(const std::string &value, SkColor &out) noexcept
     return true;
 }
 
+/* --------------------------------------- View options --------------------------------------- */
+
+using Group = XDGINI::mapped_type;
+
+static const char *SortName(DeskSortColumn sort) noexcept
+{
+    switch (sort)
+    {
+    case DeskSortColumn::Date: return "Date";
+    case DeskSortColumn::Size: return "Size";
+    case DeskSortColumn::Kind: return "Kind";
+    default: return "Name";
+    }
+}
+
+// Reads the keys of a group which start with a prefix (a folder's: "Icons." and "List.")
+struct GroupReader
+{
+    const Group &group;
+    std::string prefix;
+
+    const std::string *find(const char *key) const noexcept
+    {
+        const auto it { group.find(prefix + key) };
+        return it == group.end() ? nullptr : &it->second;
+    }
+
+    void read(const char *key, bool &out) const noexcept
+    {
+        if (const auto *v { find(key) })
+            out = *v == "true" || *v == "1";
+    }
+
+    void read(const char *key, Int32 &out, Int32 min, Int32 max) const noexcept
+    {
+        if (const auto *v { find(key) })
+            if (Int32 n { 0 }; std::from_chars(v->data(), v->data() + v->size(), n).ec == std::errc())
+                out = std::clamp(n, min, max);
+    }
+
+    void read(const char *key, DeskSortColumn &out) const noexcept
+    {
+        if (const auto *v { find(key) })
+            for (const auto sort : { DeskSortColumn::Name, DeskSortColumn::Date, DeskSortColumn::Size, DeskSortColumn::Kind })
+                if (*v == SortName(sort))
+                    out = sort;
+    }
+};
+
+static void ReadIcons(const GroupReader &r, IconOptions &o, Int32 maxSize) noexcept
+{
+    r.read("Size", o.iconSize, DESK_ICON_SIZE_MIN, maxSize);
+    r.read("GridSpacing", o.gridSpacing, 0, DESK_GRID_SPACING_MAX);
+    r.read("TextSize", o.textSize, 8, 24);
+    r.read("ItemInfo", o.itemInfo);
+    r.read("Preview", o.preview);
+
+    if (const auto *v { r.find("Label") })
+        o.labelRight = *v == "Right";
+}
+
+static void ReadIconView(const GroupReader &r, IconViewOptions &o) noexcept
+{
+    ReadIcons(r, o, DESK_WINDOW_ICON_SIZE_MAX);
+    r.read("Sort", o.sort);
+    r.read("Ascending", o.ascending);
+
+    if (const auto *v { r.find("Background") })
+        o.background = *v == "Color" ? IconViewOptions::Background::Color :
+                       *v == "Picture" ? IconViewOptions::Background::Picture : IconViewOptions::Background::Default;
+
+    if (const auto *v { r.find("Color") })
+        ParseColor(*v, o.color);
+
+    if (const auto *v { r.find("Picture") })
+        o.picture = *v;
+}
+
+static void ReadListView(const GroupReader &r, ListViewOptions &o) noexcept
+{
+    if (Int32 size { o.iconSize }; r.find("IconSize"))
+    {
+        r.read("IconSize", size, DESK_LIST_ICON_SIZE, DESK_LIST_LARGE_ICON_SIZE);
+        o.iconSize = size > DESK_LIST_ICON_SIZE ? DESK_LIST_LARGE_ICON_SIZE : DESK_LIST_ICON_SIZE;
+    }
+
+    r.read("TextSize", o.textSize, 8, 24);
+    r.read("RelativeDates", o.relativeDates);
+    r.read("CalculateSizes", o.calculateSizes);
+    r.read("Preview", o.preview);
+    r.read("Sort", o.sort);
+    r.read("Ascending", o.ascending);
+
+    if (const auto *v { r.find("Columns") })
+    {
+        const std::string columns { "," + *v + "," };
+        o.dateColumn = columns.find(",Date,") != std::string::npos;
+        o.sizeColumn = columns.find(",Size,") != std::string::npos;
+        o.kindColumn = columns.find(",Kind,") != std::string::npos;
+    }
+}
+
+static const char *Bool(bool value) noexcept { return value ? "true" : "false"; }
+
+static std::string ColorCode(SkColor color) noexcept
+{
+    char hex[8];
+    std::snprintf(hex, sizeof(hex), "#%06X", unsigned(color & 0xFFFFFF));
+    return hex;
+}
+
+// All but the size
+static void WriteIcons(std::ostream &out, const std::string &p, const IconOptions &o) noexcept
+{
+    out << p << "GridSpacing=" << o.gridSpacing << '\n'
+        << p << "TextSize=" << o.textSize << '\n'
+        << p << "Label=" << (o.labelRight ? "Right" : "Bottom") << '\n'
+        << p << "ItemInfo=" << Bool(o.itemInfo) << '\n'
+        << p << "Preview=" << Bool(o.preview) << '\n';
+}
+
+static void WriteIconView(std::ostream &out, const std::string &p, const IconViewOptions &o) noexcept
+{
+    using Background = IconViewOptions::Background;
+    out << p << "Size=" << o.iconSize << '\n';
+    WriteIcons(out, p, o);
+    out << p << "Sort=" << SortName(o.sort) << '\n'
+        << p << "Ascending=" << Bool(o.ascending) << '\n'
+        << p << "Background=" << (o.background == Background::Color ? "Color" : o.background == Background::Picture ? "Picture" : "Default") << '\n'
+        << p << "Color=" << ColorCode(o.color) << '\n';
+
+    if (!o.picture.empty())
+        out << p << "Picture=" << o.picture.string() << '\n';
+}
+
+static void WriteListView(std::ostream &out, const std::string &p, const ListViewOptions &o) noexcept
+{
+    std::string columns;
+
+    for (const auto &[shown, name] : { std::pair { o.dateColumn, "Date" }, std::pair { o.sizeColumn, "Size" }, std::pair { o.kindColumn, "Kind" } })
+        if (shown)
+            columns += (columns.empty() ? "" : ",") + std::string(name);
+
+    out << p << "IconSize=" << o.iconSize << '\n'
+        << p << "TextSize=" << o.textSize << '\n'
+        << p << "Columns=" << columns << '\n'
+        << p << "RelativeDates=" << Bool(o.relativeDates) << '\n'
+        << p << "CalculateSizes=" << Bool(o.calculateSizes) << '\n'
+        << p << "Preview=" << Bool(o.preview) << '\n'
+        << p << "Sort=" << SortName(o.sort) << '\n'
+        << p << "Ascending=" << Bool(o.ascending) << '\n';
+}
+
+const FolderOptions *Settings::folderOptions(const fs::path &dir) const noexcept
+{
+    const auto it { folders.find(dir.string()) };
+    return it == folders.end() ? nullptr : &it->second;
+}
+
+FolderOptions::View Settings::alwaysOpenView(const fs::path &dir) const noexcept
+{
+    if (const auto *own { folderOptions(dir) }; own && own->alwaysOpen != FolderOptions::View::Any)
+        return own->alwaysOpen;
+
+    for (fs::path parent { dir }; parent.has_parent_path() && parent.parent_path() != parent;)
+    {
+        parent = parent.parent_path();
+
+        if (const auto *options { folderOptions(parent) }; options && options->browse && options->alwaysOpen != FolderOptions::View::Any)
+            return options->alwaysOpen;
+    }
+
+    return FolderOptions::View::Any;
+}
+
 std::pair<fs::path, fs::path> Settings::DefaultPictures() noexcept
 {
     auto pictures { CZ::AKDesktopBackground::DefaultPictures() };
@@ -140,8 +315,46 @@ void Settings::load() noexcept
     if (auto v { value("Background", "Color") }; v && !ParseColor(*v, color))
         Log(CZWarning, CZLN, "Invalid background color '{}' (expected #RRGGBB)", *v);
 
-    if (auto v { value("Icons", "Size") })
-        iconSize = std::clamp(std::atoi(v->c_str()), DESK_ICON_SIZE_MIN, DESK_ICON_SIZE_MAX);
+    /* View options (see ViewOptions.h) */
+
+    for (const auto &[name, entries] : *ini)
+    {
+        if (name == "Icons")
+            ReadIcons({ entries, "" }, icons, DESK_ICON_SIZE_MAX);
+        else if (name == "IconView")
+            ReadIconView({ entries, "" }, iconView);
+        else if (name == "ListView")
+            ReadListView({ entries, "" }, listOptions);
+    }
+
+    // The folders' own ones
+    for (const auto &[name, entries] : *ini)
+    {
+        static const std::string folder { "Folder " };
+
+        if (!name.starts_with(folder))
+            continue;
+
+        FolderOptions options;
+        const auto has = [&entries](const char *prefix){
+            return std::any_of(entries.begin(), entries.end(), [prefix](const auto &e){ return e.first.starts_with(prefix); }); };
+
+        if (const auto it { entries.find("AlwaysOpen") }; it != entries.end())
+            options.alwaysOpen = it->second == "Icons" ? FolderOptions::View::Icons :
+                                 it->second == "List" ? FolderOptions::View::List : FolderOptions::View::Any;
+
+        GroupReader { entries, "" }.read("Browse", options.browse);
+
+        // What isn't there (edited by hand): as the defaults
+        if (has("Icons."))
+            ReadIconView({ entries, "Icons." }, options.icons.emplace(iconView));
+
+        if (has("List."))
+            ReadListView({ entries, "List." }, options.list.emplace(listOptions));
+
+        if (!options.empty())
+            folders[DecodeKey(name.substr(folder.size()))] = std::move(options);
+    }
 
     if (auto v { value("Icons", "SortBy") })
         sortBy = *v == "Name" ? SortBy::Name : *v == "Kind" ? SortBy::Kind : *v == "Size" ? SortBy::Size : SortBy::Custom;
@@ -221,9 +434,6 @@ void Settings::save() noexcept
             return;
         }
 
-        char hex[8];
-        std::snprintf(hex, sizeof(hex), "#%06X", unsigned(color & 0xFFFFFF));
-
         out << "[Background]\n";
         out << "Picture=" << picture.string() << '\n';
         if (!nightPicture.empty())
@@ -231,9 +441,38 @@ void Settings::save() noexcept
         out << "Appearance=" << (appearance == Appearance::Day ? "Day" : appearance == Appearance::Night ? "Night" : "Automatic") << '\n';
         out << "UsePicture=" << (usePicture ? "true" : "false") << '\n';
         out << "Fit=" << (fit == Fit::Contain ? "Contain" : fit == Fit::Fill ? "Fill" : "Cover") << '\n';
-        out << "Color=" << hex << "\n\n";
-        out << "[Icons]\nSize=" << iconSize << '\n';
-        out << "SortBy=" << (sortBy == SortBy::Name ? "Name" : sortBy == SortBy::Kind ? "Kind" : sortBy == SortBy::Size ? "Size" : "Custom") << "\n\n";
+        out << "Color=" << ColorCode(color) << "\n\n";
+        out << "[Icons]\nSize=" << icons.iconSize << '\n';
+        out << "SortBy=" << (sortBy == SortBy::Name ? "Name" : sortBy == SortBy::Kind ? "Kind" : sortBy == SortBy::Size ? "Size" : "Custom") << '\n';
+        WriteIcons(out, "", icons);
+        out << "\n[IconView]\n";
+        WriteIconView(out, "", iconView);
+        out << "\n[ListView]\n";
+        WriteListView(out, "", listOptions);
+        out << '\n';
+
+        for (const auto &[dir, options] : folders)
+        {
+            if (options.empty())
+                continue;
+
+            out << "[Folder " << EncodeKey(dir) << "]\n";
+
+            if (options.alwaysOpen != FolderOptions::View::Any)
+                out << "AlwaysOpen=" << (options.alwaysOpen == FolderOptions::View::Icons ? "Icons" : "List") << '\n';
+
+            if (options.browse)
+                out << "Browse=true\n";
+
+            if (options.icons)
+                WriteIconView(out, "Icons.", *options.icons);
+
+            if (options.list)
+                WriteListView(out, "List.", *options.list);
+
+            out << '\n';
+        }
+
         out << "[Windows]\nView=" << (listView ? "List" : "Grid") << '\n';
         if (listNameOffset)
             out << "NameOffset=" << *listNameOffset << '\n';

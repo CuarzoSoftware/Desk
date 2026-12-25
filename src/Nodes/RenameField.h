@@ -49,6 +49,10 @@ public:
     /// Follows the name (it moved, e.g. the grid changed or the list scrolled): @p box as in begin().
     void place(const SkIRect &box) noexcept;
 
+    /// Like the name it's over: its font size, and aligned to the left instead of centered (the
+    /// label at the right of the icon, see IconOptions::labelRight; List is always at the left).
+    void setTextOptions(Int32 fontSize, bool leftAligned = false) noexcept;
+
     AKCoreTextEditor editor { "", this };
 
     /// Renamed: its new key (e.g. to select it again).
@@ -61,6 +65,7 @@ private:
     Style m_style;
     DeskEntry m_entry; // The one being renamed (none: no key)
     std::function<void(bool)> m_editing;
+    skia::textlayout::TextStyle m_text;
     bool m_ending { false };
 };
 

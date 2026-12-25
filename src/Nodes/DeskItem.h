@@ -2,6 +2,7 @@
 #define DESKITEM_H
 
 #include <Core/Types.h>
+#include <Core/ViewOptions.h>
 #include <Nodes/ItemLabel.h>
 #include <Nodes/IconView.h>
 #include <CZ/AK/Nodes/AKContainer.h>
@@ -19,10 +20,7 @@
 class DeskItem final : public AKContainer
 {
 public:
-    DeskItem(const DeskEntry &entry, Int32 iconSize, AKNode *parent = nullptr) noexcept;
-
-    /// Grid cell size for an icon size (shared by every item).
-    static SkISize CellSize(Int32 iconSize) noexcept;
+    DeskItem(const DeskEntry &entry, const IconOptions &options, AKNode *parent = nullptr) noexcept;
 
     const std::string &key() const noexcept { return m_entry.key; }
     const DeskEntry &entry() const noexcept { return m_entry; }
@@ -30,8 +28,9 @@ public:
     /// Updates the name/icon (same key, e.g. a launcher whose name changed).
     void setEntry(const DeskEntry &entry) noexcept;
 
-    void setIconSize(Int32 iconSize) noexcept;
-    Int32 iconSize() const noexcept { return m_iconSize; }
+    /// How it's shown (its grid cell is as large as IconOptions::cell()).
+    void setOptions(const IconOptions &options) noexcept;
+    const IconOptions &options() const noexcept { return m_options; }
 
     void setSelected(bool selected) noexcept;
     bool selected() const noexcept { return m_selected; }
@@ -64,10 +63,12 @@ public:
     ItemLabel label { this };
 
 private:
+    void applyOptions() noexcept;
+    void updateInfo() noexcept;
     void updateImage() noexcept;
     void updateLabelInput() noexcept;
     DeskEntry m_entry;
-    Int32 m_iconSize { DESK_ICON_SIZE_DEFAULT };
+    IconOptions m_options;
     bool m_selected { false };
     bool m_dropTarget { false };
 };

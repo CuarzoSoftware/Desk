@@ -10,10 +10,12 @@
 #include <Core/MenuBar.h>
 #include <Window/FolderWindow.h>
 #include <Window/InfoWindow.h>
+#include <Window/ViewOptionsWindow.h>
 #include <Core/FolderScanner.h>
 #include <CZ/Marco/MScreen.h>
 #include <CZ/XDG/XDGDesktopEntry.h>
 #include <CZ/XDG/XDGMimeDatabase.h>
+#include <CZ/XDG/XDGTerminal.h>
 #include <CZ/XDG/XDGTrash.h>
 #include <thread>
 #include <cmath>
@@ -64,6 +66,7 @@ Desk::Desk() noexcept
     // Timers register with the CZCore when created: only once Marco made it.
     m_rescanTimer = std::make_unique<CZTimer>([this](CZTimer *){ rescan(); });
     scanner = std::make_unique<FolderScanner>();
+    details = std::make_unique<ItemDetails>();
 
     xdgkit = XDGKit::Make();
     settings.load();
@@ -104,6 +107,7 @@ Desk::~Desk() noexcept
 {
     m_wallpaper.reset();
     m_fileChooser.reset();
+    m_viewOptions.reset();
     m_infoWindows.clear();
     m_windows.clear();
     scanner.reset();
@@ -119,6 +123,7 @@ Desk::~Desk() noexcept
         close(m_inotify);
     }
 
+    details.reset(); // The windows and backgrounds use it
     _desk = nullptr;
 }
 
@@ -212,6 +217,8 @@ void Desk::windowDeactivated() noexcept
 
 void Desk::setActiveBackground(Background *background) noexcept
 {
+    viewOptionsFollow(nullptr);
+
     // The desktop's menus in the menu bar (a window's may have been shown)
     if (menuBar)
         menuBar->commands.activate();
@@ -309,6 +316,9 @@ void Desk::destroyClosedWindows() noexcept
 {
     std::erase_if(m_windows, [](const auto &window){ return !window->mapped(); });
     std::erase_if(m_infoWindows, [](const auto &window){ return !window->mapped(); });
+
+    if (m_viewOptions)
+        m_viewOptions->targetsChanged();
 }
 
 void Desk::showInfo(const std::vector<const DeskEntry*> &entries) noexcept
@@ -440,31 +450,78 @@ void Desk::setSortBy(Settings::SortBy sortBy) noexcept
 Int32 Desk::largerIconSize() const noexcept
 {
     for (const Int32 size : DESK_ICON_SIZES)
-        if (size > settings.iconSize)
+        if (size > settings.icons.iconSize)
             return size;
 
-    return settings.iconSize;
+    return settings.icons.iconSize;
 }
 
 Int32 Desk::smallerIconSize() const noexcept
 {
-    Int32 smaller { settings.iconSize };
+    Int32 smaller { settings.icons.iconSize };
 
     for (const Int32 size : DESK_ICON_SIZES)
-        if (size < settings.iconSize)
+        if (size < settings.icons.iconSize)
             smaller = size;
 
     return smaller;
+}
+
+void Desk::setIconOptions(const IconOptions &options, bool save) noexcept
+{
+    const bool changed { options != settings.icons };
+    settings.icons = options;
+
+    if (save)
+        saveSettings();
+
+    if (changed)
+        onIconsChanged.notify();
+}
+
+void Desk::viewOptionsChanged(bool save) noexcept
+{
+    if (save)
+        saveSettings();
+
+    onViewOptionsChanged.notify();
+}
+
+bool Desk::showsViewOptions() const noexcept
+{
+    return m_viewOptions && m_viewOptions->mapped();
+}
+
+void Desk::toggleViewOptions(FolderWindow *window) noexcept
+{
+    if (showsViewOptions())
+    {
+        m_viewOptions->setMapped(false);
+        return;
+    }
+
+    if (!m_viewOptions)
+        m_viewOptions = std::make_unique<ViewOptionsWindow>();
+
+    m_viewOptions->setTarget(window);
+    m_viewOptions->setMapped(true);
+    m_viewOptions->setKeyboardFocus(true);
+}
+
+void Desk::viewOptionsFollow(FolderWindow *window) noexcept
+{
+    if (showsViewOptions())
+        m_viewOptions->setTarget(window);
 }
 
 void Desk::setIconSize(Int32 size) noexcept
 {
     size = std::clamp(size, DESK_ICON_SIZE_MIN, DESK_ICON_SIZE_MAX);
 
-    if (settings.iconSize == size)
+    if (settings.icons.iconSize == size)
         return;
 
-    settings.iconSize = size;
+    settings.icons.iconSize = size;
     saveSettings();
     onIconsChanged.notify();
 }
@@ -1053,7 +1110,7 @@ std::string Desk::FormatBytes(UInt64 bytes) noexcept
     return buf;
 }
 
-std::string Desk::FormatDate(std::time_t time) noexcept
+std::string Desk::FormatDate(std::time_t time, bool relative) noexcept
 {
     if (time == 0)
         return "--";
@@ -1072,10 +1129,10 @@ std::string Desk::FormatDate(std::time_t time) noexcept
     char clock[16];
     std::strftime(clock, sizeof(clock), "%H:%M", &when);
 
-    if (days == 0)
+    if (relative && days == 0)
         return std::string("Today at ") + clock;
 
-    if (days == 1)
+    if (relative && days == 1)
         return std::string("Yesterday at ") + clock;
 
     char date[64];
@@ -1168,6 +1225,23 @@ void Desk::launch(std::shared_ptr<const XDGDesktopEntry> app, const std::vector<
         if (app->launch(app->exec, files, nullptr, token))
             announceLaunch(*app);
     }, id);
+}
+
+void Desk::openTerminal(const fs::path &dir) noexcept
+{
+    const auto terminal { XDGTerminal::Default(*xdgkit) };
+
+    if (!terminal)
+    {
+        Log(CZError, CZLN, "Can't open a terminal in {}: none installed", dir.string());
+        return;
+    }
+
+    Log(CZInfo, CZLN, "Opening {} in {}", terminal->id, dir.string());
+    MApp::Get()->requestActivationToken([this, terminal, dir](const std::string &token){
+        if (terminal->launch(XDGTerminal::ExecIn(*terminal, dir), {}, nullptr, token))
+            announceLaunch(*terminal);
+    }, terminal->id);
 }
 
 void Desk::announceLaunch(const XDGDesktopEntry &app) noexcept
@@ -1710,6 +1784,28 @@ std::string Desk::rename(const DeskEntry &entry, const std::string &name) noexce
         return {};
     }
 
+    // A folder (and those in it) keeps its view options
+    std::map<std::string, FolderOptions> moved;
+    const std::string before { FolderWindow::Normalized(entry.path.parent_path()) / entry.path.filename() };
+
+    for (auto it { settings.folders.lower_bound(before) }; it != settings.folders.end() && it->first.starts_with(before);)
+    {
+        if (it->first.size() > before.size() && it->first[before.size()] != '/')
+        {
+            it++; // "Pictures 2" isn't in "Pictures"
+            continue;
+        }
+
+        moved[(FolderWindow::Normalized(to.parent_path()) / to.filename()).string() + it->first.substr(before.size())] = std::move(it->second);
+        it = settings.folders.erase(it);
+    }
+
+    if (!moved.empty())
+    {
+        settings.folders.merge(moved);
+        saveSettings();
+    }
+
     // Keep its place (keys are file names)
     const std::string key { to.filename().string() };
 
@@ -1804,6 +1900,9 @@ void Desk::settingsFileChanged() noexcept
         onEntriesChanged.notify();
     }
 
-    if (old.iconSize != settings.iconSize || old.positions != settings.positions)
+    if (old.iconView != settings.iconView || old.listOptions != settings.listOptions || old.folders != settings.folders)
+        onViewOptionsChanged.notify();
+
+    if (old.icons != settings.icons || old.positions != settings.positions)
         onIconsChanged.notify();
 }

@@ -2,6 +2,8 @@
 #define FOLDERLISTROW_H
 
 #include <Core/Types.h>
+#include <Core/ViewOptions.h>
+#include <Nodes/ItemImage.h>
 #include <Core/Desk.h>
 #include <CZ/AK/Nodes/AKRoundSolidColor.h>
 #include <CZ/AK/Nodes/AKContainer.h>
@@ -40,6 +42,9 @@ public:
     /// Widths of the columns, like the header's (the rest of the row is empty).
     void setColumns(const DeskListColumns &columns) noexcept;
 
+    /// The sizes, and what's shown in the columns (see also DeskListColumns).
+    void setOptions(const ListViewOptions &options) noexcept;
+
     AKImageFrame icon { this };
     AKContainer nameBox { YGFlexDirectionRow, false, this }; // Clips the name
     AKText name { "", &nameBox };
@@ -55,7 +60,12 @@ protected:
 
 private:
     void updateColors() noexcept;
+    void updateImage() noexcept;
+    void updateTexts() noexcept;
+    ListViewOptions m_options;
+    DeskListColumns m_columns;
     DeskEntry m_entry;
+    ItemImage m_image { [this]{ updateImage(); } };
     bool m_selected { false }, m_dropTarget { false };
 };
 

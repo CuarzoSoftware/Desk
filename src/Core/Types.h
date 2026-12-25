@@ -4,6 +4,7 @@
 #include <CZ/Core/Cuarzo.h>
 #include <CZ/Core/CZAdaptive.h>
 #include <CZ/skia/core/SkColor.h>
+#include <CZ/skia/core/SkSize.h>
 
 using namespace CZ;
 
@@ -32,7 +33,10 @@ constexpr Int32 DESK_LABEL_FONT_SIZE    { 13 };
 constexpr Int32 DESK_LABEL_LINES        { 2 };
 constexpr Int32 DESK_LABEL_PADDING_X    { 4 };   // Inside the label's selection highlight
 constexpr Int32 DESK_LABEL_GAP          { 3 };   // Between the icon and its label
-constexpr Int32 DESK_GRID_SPACING       { 16 };  // Extra space between cells (both axes)
+constexpr Int32 DESK_LABEL_FONT_SIZES[] { 10, 11, 12, 13, 14, 15, 16 }; // View Options > Text size
+constexpr Int32 DESK_GRID_SPACING_DEFAULT { 16 }; // Extra space between cells (both axes)
+constexpr Int32 DESK_GRID_SPACING_MAX   { 96 };
+constexpr Int32 DESK_GRID_SPACING_STEP  { 8 };
 constexpr Int32 DESK_EDGE_GAP           { 24 };  // Visible gap between the icons and the top bar / right edge
 
 // Firmament's top bar (Desk covers the whole screen, under it): 24 pt times the size chosen in its
@@ -65,11 +69,12 @@ constexpr Int32 DESK_WINDOW_HEIGHT      { 560 };
 constexpr Int32 DESK_WINDOW_SIDEBAR_WIDTH { 200 };
 constexpr Int32 DESK_WINDOW_MIN_CONTENT_WIDTH { 320 }; // Of the files area (next to the sidebar)
 constexpr Int32 DESK_WINDOW_MIN_HEIGHT  { 280 };
-constexpr Int32 DESK_WINDOW_ICON_SIZE   { 64 };  // Finder's default icon view size
-constexpr Int32 DESK_WINDOW_CELL_WIDTH  { 104 };
+// Icon sizes of the windows' icon view (View Options), larger than the desktop's
+constexpr Int32 DESK_WINDOW_ICON_SIZES[] { 16, 24, 32, 40, 48, 56, 64, 72, 80, 96, 112, 128, 160, 192, 224, 256 };
+constexpr Int32 DESK_WINDOW_ICON_SIZE_MAX { 256 };
+constexpr SkISize DESK_WINDOW_PICTURE_SIZE { 2560, 1600 }; // Pictures behind the icons are decoded to cover this (never enlarged)
 constexpr Int32 DESK_WINDOW_GRID_PADDING { 14 }; // Around the grid
 constexpr Int32 DESK_WINDOW_GRID_GAP    { 6 };   // Between rows
-constexpr Int32 DESK_WINDOW_LABEL_FONT_SIZE { 13 };
 // List view (see FolderListRow): the columns after the name, and the row content
 constexpr Int32 DESK_LIST_DATE_WIDTH    { 180 };
 constexpr Int32 DESK_LIST_SIZE_WIDTH    { 84 };
@@ -80,16 +85,18 @@ constexpr Int32 DESK_LIST_NAME_MIN      { 120 }; // Narrowest the name column ca
 constexpr Int32 DESK_LIST_GAP           { 6 };   // Between columns
 constexpr Int32 DESK_LIST_TEXT_INSET    { 8 };   // Text of the columns after the name, from their left edge (after the header's divider)
 constexpr Int32 DESK_LIST_ICON_SIZE     { 16 };
+constexpr Int32 DESK_LIST_LARGE_ICON_SIZE { 32 };
 constexpr Int32 DESK_LIST_PADDING       { 10 };  // Inside a row, left and right
-constexpr Int32 DESK_LIST_ROW_HEIGHT    { 26 };
 constexpr Int32 DESK_LIST_HEADER_HEIGHT { 26 };
 constexpr Int32 DESK_LIST_FONT_SIZE     { 14 };
 constexpr Int32 DESK_WINDOW_LIST_INSET  { 8 };   // The list's content padding (rows inset from the edges)
 
-// Icons in windows: a faint shadow (over a plain background, not a picture), at DESK_WINDOW_ICON_SIZE
+// Icons in windows: a faint shadow (over a plain background, not a picture), at DESK_ICON_SIZE_DEFAULT
 constexpr SkColor  DESK_WINDOW_ICON_SHADOW_COLOR    { 0x40000000 };
 constexpr SkScalar DESK_WINDOW_ICON_SHADOW_RADIUS   { 6.f };
 constexpr SkScalar DESK_WINDOW_ICON_SHADOW_OFFSET_Y { 1.5f };
+constexpr CZAdaptiveColor DESK_ITEM_INFO_COLOR { 0xFF2F6FB5, 0xFF8AB8EA }; // The line below a name (see IconOptions::itemInfo)
+constexpr SkColor DESK_PICTURE_INFO_COLOR { 0xFFBFDDFF }; // Over a picture (the desktop's too)
 constexpr CZAdaptiveColor DESK_WINDOW_ICON_SELECTION { 0x1F000000, 0x29FFFFFF }; // Rounded square behind a selected icon
 
 // --- Behaviour -------------------------------------------------------------------------------
@@ -112,13 +119,15 @@ constexpr Int32   DESK_ICON_LOAD_SIZE   { 256 };  // Themed icons are loaded at 
 #define DESK_FILES_MIME_TYPE "application/x-cz-desk-files" // Dragged from a folder window (see Desk::dragFiles())
 #define DESK_FAVORITE_MIME_TYPE "application/x-cz-desk-favorite" // A sidebar favorite being reordered (see FolderSidebar)
 
-/// Widths of the list view's columns (the name's includes its icon), see FolderListHeader.
+/// Widths of the list view's columns (the name's includes its icon), see FolderListHeader, and
+/// which ones are shown (see ListViewOptions; the name's always is).
 struct DeskListColumns
 {
     Int32 name { DESK_LIST_NAME_WIDTH };
     Int32 date { DESK_LIST_DATE_WIDTH };
     Int32 size { DESK_LIST_SIZE_WIDTH };
     Int32 kind { DESK_LIST_KIND_WIDTH };
+    bool showDate { true }, showSize { true }, showKind { true };
 
     bool operator==(const DeskListColumns &) const = default;
 };

@@ -26,6 +26,7 @@
 #include <cstring>
 #include <unordered_map>
 #include <strings.h>
+#include <tuple>
 
 namespace fs = std::filesystem;
 
@@ -140,9 +141,10 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
     });
 
     // The icons: cells bound to the files in view
-    content.grid.makeCell = []{ return std::make_unique<FolderItem>(); };
+    content.grid.makeCell = [this]{ return std::make_unique<FolderItem>(m_icons); };
     content.grid.bindCell = [this](AKNode &cell, size_t index){
         auto &item { static_cast<FolderItem&>(cell) };
+        item.setOptions(m_icons);
         item.setEntry(m_entries[index]);
         item.setSelected(isSelected(index));
 
@@ -160,6 +162,7 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
     content.list.makeCell = []{ return std::make_unique<FolderListRow>(); };
     content.list.bindCell = [this](AKNode &cell, size_t index){
         auto &row { static_cast<FolderListRow&>(cell) };
+        row.setOptions(m_list);
         row.setColumns(m_columns);
         row.setEntry(m_entries[index]);
         row.setSelected(isSelected(index));
@@ -200,9 +203,30 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
         applyColumns();
     });
 
-    // The view chosen last
-    setListView(desk->settings.listView);
-    content.listHeader.setSort(m_sortColumn, m_sortAscending);
+    // How the files are shown: the view chosen last (a folder may have its own), with the options
+    // of the folder. A file chooser's are always the original ones
+    m_windowListView = m_listView = desk->settings.listView;
+    applyIcons(m_icons, true);
+    applyList(m_list, true);
+    showView(m_listView);
+    applySort();
+    m_sizesTimer.setCallback([this](CZTimer*){
+        if (m_sortColumn != SortColumn::Size || m_stale)
+            return;
+
+        sortEntries();
+        view().reloadItems();
+        placeRename();
+    });
+
+    if (!picker())
+    {
+        desk->onViewOptionsChanged.subscribe(this, [this]{
+            if (!m_optionsPending)
+                applyViewOptions();
+        });
+        desk->details->onSizeChanged.subscribe(this, [this](const fs::path &path){ folderSizeChanged(path); });
+    }
 
     // Disks ejected (its folder may be gone)
     desk->onEntriesChanged.subscribe(this, [this]{ leaveIfGone(); });
@@ -236,6 +260,8 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
 
 FolderWindow::~FolderWindow() noexcept
 {
+    GetDesk()->details->cancelSizes(this);
+
     // Closed while active: the desktop's menus come back (unless another window is active)
     GetDesk()->windowDeactivated();
 
@@ -294,14 +320,22 @@ FolderWindow::Content::Content(AKNode *parent) noexcept : AKSolidColor(AKTheme::
 
     // Cells of the same size, as many per row as fit
     grid.layout().setFlex(1.f);
-    grid.setCellSize(FolderItem::CellSize());
-    grid.setSpacing(0.f, DESK_WINDOW_GRID_GAP);
     grid.setContentPadding(DESK_WINDOW_GRID_PADDING);
-    grid.setRowBackground(AKTheme::WindowBackground); // Like the window's: opaque rows, faster to draw
+    gridBackground.setPassive();
+    gridBackground.setVisible(false);
+    gridBackground.enableChildrenClipping(true);
+    gridBackground.layout().setPositionType(YGPositionTypeAbsolute);
+    gridBackground.layout().setPosition(YGEdgeLeft, 0.f);
+    gridBackground.layout().setPosition(YGEdgeRight, 0.f);
+    gridBackground.layout().setPosition(YGEdgeBottom, 0.f);
+    gridBackground.layout().setPosition(YGEdgeTop, MSidebar::HeaderHeight);
+    gridPicture.setPassive();
+    gridPicture.setSizeMode(AKImageFrame::SizeMode::Cover);
+    gridPicture.layout().setWidthPercent(100.f);
+    gridPicture.layout().setHeightPercent(100.f);
 
     // Rows with alternating stripes (opaque, like the grid's), inset from the edges
     list.layout().setFlex(1.f);
-    list.setRowHeight(DESK_LIST_ROW_HEIGHT);
     list.setContentPadding(DESK_WINDOW_LIST_INSET);
     list.setRowBackground(AKTheme::WindowBackground);
     list.setRowColors(std::pair { AKTheme::WindowBackground, CZAdaptiveColor(0xFFF4F5F5, 0xFF262626) });
@@ -429,6 +463,13 @@ void FolderWindow::navigate(const fs::path &requested, const std::string &select
         m_staleTimer.start(DESK_STALE_VIEW_MS);
     }
 
+    // Its own options, once the previous one's files aren't shown anymore
+    if (!picker())
+    {
+        GetDesk()->details->cancelSizes(this);
+        m_optionsPending = true;
+    }
+
     watch();
     rescan();
 }
@@ -445,6 +486,9 @@ void FolderWindow::clearStale() noexcept
     m_indexByKey.clear();
     view().setItemCount(0);
     view().setOffset(0.f, 0.f);
+
+    if (m_optionsPending)
+        applyViewOptions();
 }
 
 void FolderWindow::updateTitle() noexcept
@@ -571,7 +615,17 @@ void FolderWindow::showEntries(std::vector<DeskEntry> &&entries) noexcept
         view().setOffset(0.f, 0.f);
     }
 
+    // Shown as it wants (the previous one's files gone first: nothing of them is laid out again)
+    if (m_optionsPending)
+    {
+        m_entries.clear();
+        m_indexByKey.clear();
+        view().setItemCount(0);
+        applyViewOptions();
+    }
+
     m_entries = std::move(entries);
+    updateFolderSizes();
     sortEntries();
 
     // The files still there stay selected
@@ -890,6 +944,22 @@ void FolderWindow::setCellSelected(AKNode &cell, bool selected) noexcept
 
 void FolderWindow::setListView(bool list) noexcept
 {
+    // Chosen: this window's from now on, and the next ones'
+    m_windowListView = list;
+
+    if (list == m_listView)
+        return;
+
+    showView(list);
+    applySort();
+    updateFolderSizes();
+    GetDesk()->settings.listView = list;
+    GetDesk()->saveSettings();
+    onViewChanged.notify();
+}
+
+void FolderWindow::showView(bool list) noexcept
+{
     stateChanged();
 
     const bool changed { m_listView != list };
@@ -910,6 +980,7 @@ void FolderWindow::setListView(bool list) noexcept
     content.grid.setVisible(!list);
     content.list.setVisible(list);
     content.listHeaderClip.setVisible(list);
+    content.gridBackground.setVisible(!list && m_icons.background != IconViewOptions::Background::Default);
     view().setItemCount(count);
 
     if (list)
@@ -922,19 +993,258 @@ void FolderWindow::setListView(bool list) noexcept
     // The selection in view
     if (const auto selected { indexOf(m_lastSelectedKey) }; selected && isSelected(*selected))
         view().scrollToItem(*selected);
+}
 
-    if (changed)
+/* -------------------------------------- View options -------------------------------------- */
+
+FolderOptions &FolderWindow::ownOptions() noexcept
+{
+    return GetDesk()->settings.folders[m_dir.string()];
+}
+
+bool FolderWindow::hasOwnOptions() const noexcept
+{
+    const auto *own { picker() ? nullptr : GetDesk()->settings.folderOptions(m_dir) };
+    return own && (m_listView ? own->list.has_value() : own->icons.has_value());
+}
+
+void FolderWindow::applyViewOptions() noexcept
+{
+    m_optionsPending = false;
+
+    if (picker())
+        return;
+
+    const Settings &settings { GetDesk()->settings };
+    const auto *own { settings.folderOptions(m_dir) };
+    IconViewOptions icons { own && own->icons ? *own->icons : settings.iconView };
+    ListViewOptions list { own && own->list ? *own->list : settings.listOptions };
+
+    // Sorted by another column in this window: it goes on in the folders without their own
+    if (m_windowSort)
     {
-        auto &settings { GetDesk()->settings };
-        settings.listView = list;
-        GetDesk()->saveSettings();
+        if (!own || !own->icons)
+            std::tie(icons.sort, icons.ascending) = *m_windowSort;
+
+        if (!own || !own->list)
+            std::tie(list.sort, list.ascending) = *m_windowSort;
     }
+
+    const auto always { settings.alwaysOpenView(m_dir) };
+    const bool listView { always == FolderOptions::View::Any ? m_windowListView : always == FolderOptions::View::List };
+
+    applyIcons(icons);
+    applyList(list);
+
+    // A view chosen for another folder ends with it; one chosen by hand here stays until then
+    if (listView != m_listView && (m_dir != m_optionsDir || always != m_optionsView))
+        showView(listView);
+
+    m_optionsDir = m_dir;
+    m_optionsView = always;
+    applySort();
+    updateFolderSizes();
+    onViewChanged.notify();
+}
+
+void FolderWindow::applyIcons(const IconViewOptions &options, bool force) noexcept
+{
+    using Background = IconViewOptions::Background;
+
+    if (options == m_icons && !force)
+        return;
+
+    const IconViewOptions old { m_icons };
+    m_icons = options;
+
+    auto &grid { content.grid };
+    const auto shown { m_listView || m_stale ? std::nullopt : indexOf(m_lastSelectedKey) };
+    grid.setCellSize(SkSize::Make(m_icons.gridCell()));
+
+    if (force || old.columnGap() != m_icons.columnGap() || old.rowGap() != m_icons.rowGap())
+        grid.setSpacing(m_icons.columnGap(), m_icons.rowGap());
+
+    // Behind the icons. The window's or a color: opaque rows, faster to draw
+    std::shared_ptr<RImage> picture;
+
+    if (m_icons.background == Background::Picture && !m_icons.picture.empty())
+        picture = GetDesk()->assets.picture(m_icons.picture, DESK_WINDOW_PICTURE_SIZE, Settings::Fit::Cover);
+
+    const bool colored { m_icons.background == Background::Color };
+    content.gridPicture.setImage(picture);
+    content.gridPicture.setVisible(picture != nullptr);
+    content.gridBackground.setColor(colored ? CZAdaptiveColor(m_icons.color | 0xFF000000) : AKTheme::WindowBackground);
+    content.gridBackground.setVisible(!m_listView && m_icons.background != Background::Default);
+
+    if (picture)
+        grid.setRowBackground(std::nullopt);
+    else
+        grid.setRowBackground(colored ? CZAdaptiveColor(m_icons.color | 0xFF000000) : AKTheme::WindowBackground);
+
+    content.gridRenameField.setTextOptions(m_icons.textSize, m_icons.labelRight);
+    grid.reloadItems();
+    placeRename();
+
+    if (shown && isSelected(*shown))
+        grid.scrollToItem(*shown);
+}
+
+void FolderWindow::applyList(const ListViewOptions &options, bool force) noexcept
+{
+    if (options == m_list && !force)
+        return;
+
+    m_list = options;
+    m_columns.showDate = options.dateColumn;
+    m_columns.showSize = options.sizeColumn;
+    m_columns.showKind = options.kindColumn;
+    content.list.setRowHeight(options.rowHeight());
+    content.listRenameField.setTextOptions(options.textSize);
+    layoutNameColumn();
+    applyColumns();
+    content.list.reloadItems();
+    placeRename();
+}
+
+void FolderWindow::setIconOptions(const IconViewOptions &options, bool save) noexcept
+{
+    ownOptions().icons = options;
+    GetDesk()->viewOptionsChanged(save); // Applied here too (see applyViewOptions())
+}
+
+void FolderWindow::setListOptions(const ListViewOptions &options, bool save) noexcept
+{
+    ownOptions().list = options;
+    GetDesk()->viewOptionsChanged(save);
+}
+
+void FolderWindow::setAlwaysOpen(FolderOptions::View view, bool browse) noexcept
+{
+    auto &own { ownOptions() };
+    own.alwaysOpen = view;
+    own.browse = browse && view != FolderOptions::View::Any;
+
+    if (own.empty())
+        GetDesk()->settings.folders.erase(m_dir.string());
+
+    GetDesk()->viewOptionsChanged();
+}
+
+void FolderWindow::useOptionsAsDefaults() noexcept
+{
+    auto &settings { GetDesk()->settings };
+
+    if (m_listView)
+        settings.listOptions = m_list;
+    else
+        settings.iconView = m_icons;
+
+    // Its own aren't needed anymore
+    if (const auto it { settings.folders.find(m_dir.string()) }; it != settings.folders.end())
+    {
+        if (m_listView)
+            it->second.list.reset();
+        else
+            it->second.icons.reset();
+
+        if (it->second.empty())
+            settings.folders.erase(it);
+    }
+
+    m_windowSort.reset();
+    GetDesk()->viewOptionsChanged();
+}
+
+void FolderWindow::updateFolderSizes() noexcept
+{
+    const bool wanted { m_listView && m_list.calculateSizes };
+
+    if (picker())
+        return;
+
+    if (!wanted)
+        GetDesk()->details->cancelSizes(this);
+
+    bool changed { false };
+
+    for (DeskEntry &entry : m_entries)
+    {
+        if (entry.kind != DeskEntry::Kind::File || entry.launcher || entry.mimeType != "inode/directory")
+            continue;
+
+        const auto size { wanted ? GetDesk()->details->folderSize(entry.path, this) : std::nullopt };
+        changed |= entry.sized != size.has_value() || entry.size != size.value_or(0);
+        entry.sized = size.has_value();
+        entry.size = size.value_or(0);
+    }
+
+    if (!changed)
+        return;
+
+    view().reloadItems();
+    m_sizesTimer.start(0);
+}
+
+void FolderWindow::folderSizeChanged(const fs::path &dir) noexcept
+{
+    if (!m_listView || !m_list.calculateSizes || m_stale)
+        return;
+
+    // Searching, files are known by their paths (see FileSearch)
+    const auto index { indexOf(searching() ? dir.string() : dir.filename().string()) };
+
+    if (!index || m_entries[*index].path != dir)
+        return;
+
+    DeskEntry &entry { m_entries[*index] };
+    const auto size { GetDesk()->details->folderSize(dir, this) };
+
+    if (!size)
+        return;
+
+    entry.sized = true;
+    entry.size = *size;
+    view().reloadItem(*index);
+
+    if (m_sortColumn == SortColumn::Size && !m_sizesTimer.running())
+        m_sizesTimer.start(200);
 }
 
 void FolderWindow::sortBy(SortColumn column, bool ascending) noexcept
 {
-    stateChanged();
+    // A folder with its own options: one of them. Else this window's (see applyViewOptions())
+    if (hasOwnOptions())
+    {
+        auto &own { ownOptions() };
 
+        if (m_listView)
+            std::tie(own.list->sort, own.list->ascending) = std::pair { column, ascending };
+        else
+            std::tie(own.icons->sort, own.icons->ascending) = std::pair { column, ascending };
+
+        GetDesk()->viewOptionsChanged();
+        return;
+    }
+
+    m_windowSort = { column, ascending };
+    std::tie(m_icons.sort, m_icons.ascending) = *m_windowSort;
+    std::tie(m_list.sort, m_list.ascending) = *m_windowSort;
+    applySort();
+    onViewChanged.notify();
+}
+
+void FolderWindow::applySort() noexcept
+{
+    const SortColumn column { m_listView ? m_list.sort : m_icons.sort };
+    const bool ascending { m_listView ? m_list.ascending : m_icons.ascending };
+
+    if (column == m_sortColumn && ascending == m_sortAscending)
+    {
+        content.listHeader.setSort(column, ascending);
+        return;
+    }
+
+    stateChanged();
     m_sortColumn = column;
     m_sortAscending = ascending;
     content.listHeader.setSort(column, ascending);
@@ -1215,16 +1525,19 @@ void FolderWindow::renameSelection() noexcept
 
 SkIRect FolderWindow::nameBox(size_t index) const noexcept
 {
-    // Icons: the label's box, below the icon's (see FolderItem), as wide as the cell
+    // Icons: the label's box, below or next to the icon's (see FolderItem)
     if (!m_listView)
     {
         const SkRect cell { content.grid.cellRect(index) };
         const SkIRect grid { content.grid.worldRect().makeOffset(-content.worldRect().topLeft()) };
-        const SkScalar labelY { SkScalar(DESK_WINDOW_ICON_SIZE + 2 * DESK_ICON_PADDING + DESK_LABEL_GAP) };
-        const Int32 lineHeight { Int32(std::ceil(DESK_WINDOW_LABEL_FONT_SIZE * 1.3f)) };
-        return SkIRect::MakeXYWH(Int32(grid.x() + content.grid.offsetX() + cell.x()),
-                                 Int32(grid.y() + content.grid.offsetY() + cell.y() + labelY) - 1,
-                                 Int32(cell.width()), lineHeight + 2);
+        const Int32 lineHeight { IconOptions::LineHeight(m_icons.textSize) };
+        const AKNode *item { content.grid.cell(index) };
+        const Int32 height { item ? static_cast<const FolderItem*>(item)->label.size().height() : lineHeight + 2 };
+        const SkISize size { m_icons.gridCell() };
+        const SkIPoint label { m_icons.labelOrigin(size, height) };
+        return SkIRect::MakeXYWH(Int32(grid.x() + content.grid.offsetX() + cell.x()) + label.x(),
+                                 Int32(grid.y() + content.grid.offsetY() + cell.y()) + label.y() - 1,
+                                 m_icons.labelWidth(size), lineHeight + 2);
     }
 
     // The row (content coordinates): its cell in the list, scrolled
@@ -1234,8 +1547,8 @@ SkIRect FolderWindow::nameBox(size_t index) const noexcept
     const SkScalar y { list.y() + content.list.offsetY() + cell.y() };
 
     // After the icon, as wide as the name column (see FolderListRow), the field's padding around the text
-    const SkScalar nameX { x + DESK_LIST_PADDING + DESK_LIST_ICON_SIZE + DESK_LIST_GAP };
-    const SkScalar nameWidth { SkScalar(m_columns.name - DESK_LIST_ICON_SIZE - DESK_LIST_GAP) };
+    const SkScalar nameX { x + DESK_LIST_PADDING + m_list.iconSize + DESK_LIST_GAP };
+    const SkScalar nameWidth { SkScalar(m_columns.name - m_list.iconSize - DESK_LIST_GAP) };
 
     return SkIRect::MakeXYWH(Int32(nameX) - 4, Int32(y) + 1, std::max(40, Int32(nameWidth) + 8), Int32(cell.height()) - 2);
 }
@@ -1294,7 +1607,9 @@ void FolderWindow::updateBand() noexcept
 
     // The files it touches: their icon or name (in the list, their row)
     std::unordered_set<std::string> selected { m_bandBase };
-    const SkScalar iconBox { SkScalar(DESK_WINDOW_ICON_SIZE + 2 * DESK_ICON_PADDING) };
+    const SkISize gridCell { m_icons.gridCell() };
+    const SkIPoint iconOrigin { m_icons.iconOrigin(gridCell) };
+    const SkSize iconBox { SkSize::Make(m_icons.iconBox(), m_icons.iconBox()) };
 
     for (size_t i = 0; i < m_entries.size(); i++)
     {
@@ -1307,13 +1622,14 @@ void FolderWindow::updateBand() noexcept
 
         if (!hit)
         {
-            const SkRect icon { SkRect::MakeXYWH(cell.x() + (cell.width() - iconBox) / 2.f, cell.y(), iconBox, iconBox) };
+            const SkRect icon { SkRect::MakeXYWH(cell.x() + iconOrigin.x(), cell.y() + iconOrigin.y(), iconBox.width(), iconBox.height()) };
 
-            // The name's text if in view (else the whole label's line, close enough)
-            SkRect name { SkRect::MakeXYWH(cell.x(), cell.y() + iconBox + DESK_LABEL_GAP, cell.width(), cell.height() - iconBox - DESK_LABEL_GAP) };
-
-            if (const AKNode *node { view().cell(i) })
-                name = static_cast<const FolderItem*>(node)->label.textBounds().makeOffset(cell.x(), name.y());
+            // The name's text if in view (else its whole label, close enough)
+            const auto *node { static_cast<const FolderItem*>(view().cell(i)) };
+            const Int32 height { node ? node->label.size().height() : m_icons.labelHeight() };
+            const SkIPoint label { m_icons.labelOrigin(gridCell, height) };
+            const SkRect text { node ? node->label.textBounds() : SkRect::MakeWH(m_icons.labelWidth(gridCell), height) };
+            const SkRect name { text.makeOffset(cell.x() + label.x(), cell.y() + label.y()) };
 
             hit = SkRect::Intersects(icon, band) || SkRect::Intersects(name, band);
         }
@@ -1415,11 +1731,11 @@ SkRect FolderWindow::iconRect(size_t index) const noexcept
 
     // The list's at the row's start, centered vertically
     if (m_listView)
-        return SkRect::MakeXYWH(x + DESK_LIST_PADDING, y + (cell.height() - DESK_LIST_ICON_SIZE) / 2.f, DESK_LIST_ICON_SIZE, DESK_LIST_ICON_SIZE);
+        return SkRect::MakeXYWH(x + DESK_LIST_PADDING, y + (cell.height() - m_list.iconSize) / 2.f, m_list.iconSize, m_list.iconSize);
 
-    // The grid's centered at the top of the cell (see FolderItem)
-    const SkScalar box { SkScalar(DESK_WINDOW_ICON_SIZE + 2 * DESK_ICON_PADDING) };
-    return SkRect::MakeXYWH(x + (cell.width() - box) / 2.f + DESK_ICON_PADDING, y + DESK_ICON_PADDING, DESK_WINDOW_ICON_SIZE, DESK_WINDOW_ICON_SIZE);
+    // The grid's: see FolderItem
+    const SkIPoint icon { m_icons.iconOrigin(m_icons.gridCell()) };
+    return SkRect::MakeXYWH(x + icon.x() + DESK_ICON_PADDING, y + icon.y() + DESK_ICON_PADDING, m_icons.iconSize, m_icons.iconSize);
 }
 
 std::shared_ptr<RImage> FolderWindow::iconImage(size_t index) const noexcept
@@ -1463,6 +1779,11 @@ void FolderWindow::startDrag(size_t grabbed) noexcept
     if (dragged.empty() || !isSelected(grabbed))
         return;
 
+    // Rows are dragged as icons (over the desktop and other windows: without this one's background)
+    IconViewOptions options { m_listView ? IconViewOptions {} : m_icons };
+    options.background = IconViewOptions::Background::Default;
+    options.itemInfo = false; // Only the name
+
     m_dndItem.reset();
     m_dndStack.reset();
     m_gather.reset();
@@ -1477,26 +1798,26 @@ void FolderWindow::startDrag(size_t grabbed) noexcept
         const SkPoint press { m_pressPos.x() - content.worldRect().x(), m_pressPos.y() - content.worldRect().y() };
         const SkRect grabIcon { iconRect(grabbed) };
         m_grabInIcon = {
-            std::clamp(Int32(press.x() - grabIcon.x()), 0, DESK_WINDOW_ICON_SIZE),
-            std::clamp(Int32(press.y() - grabIcon.y()), 0, DESK_WINDOW_ICON_SIZE) };
+            std::clamp(Int32(press.x() - grabIcon.x()), 0, options.iconSize),
+            std::clamp(Int32(press.y() - grabIcon.y()), 0, options.iconSize) };
     }
 
     if (dragged.size() == 1)
     {
         // Like Finder: the icon and its highlighted name, under the pointer where it was grabbed
-        m_dndItem = std::make_unique<FolderItem>(m_entries[grabbed], m_dnd.get());
+        m_dndItem = std::make_unique<FolderItem>(options, m_entries[grabbed], m_dnd.get());
         m_dndItem->layout().setPosition(YGEdgeLeft, 0.f);
         m_dndItem->layout().setPosition(YGEdgeTop, 0.f);
         m_dndItem->label.setSelected(true);
         m_dndItem->icon.setOpacity(0.85f);
         m_dndItem->label.setOpacity(0.85f);
 
-        const SkSize cell { FolderItem::CellSize() };
-        const Int32 box { DESK_WINDOW_ICON_SIZE + 2 * DESK_ICON_PADDING };
+        const SkISize cell { options.gridCell() };
+        const SkIPoint icon { options.iconOrigin(cell) };
         m_dnd->layout().setWidth(cell.width());
         m_dnd->layout().setHeight(cell.height());
-        m_dnd->setHotspot(SkIPoint::Make((Int32(cell.width()) - box) / 2 + DESK_ICON_PADDING + m_grabInIcon.x(),
-                                         DESK_ICON_PADDING + m_grabInIcon.y()));
+        m_dnd->setHotspot(SkIPoint::Make(icon.x() + DESK_ICON_PADDING + m_grabInIcon.x(),
+                                         icon.y() + DESK_ICON_PADDING + m_grabInIcon.y()));
     }
     else
     {
@@ -1538,7 +1859,7 @@ void FolderWindow::startDrag(size_t grabbed) noexcept
         }
 
         m_dragImages.emplace_back(iconImage(grabbed)); // In front
-        m_dndStack = std::make_unique<DragStack>(DESK_WINDOW_ICON_SIZE, m_dnd.get());
+        m_dndStack = std::make_unique<DragStack>(options.iconSize, m_dnd.get());
         setDragImage({ m_dragImages.back() }, 1);
     }
 
@@ -1570,7 +1891,7 @@ void FolderWindow::startDrag(size_t grabbed) noexcept
             flight.from.offset(-icon.x(), -icon.y());
 
         m_gather = std::make_unique<DragGather>(*m_dnd, SkPoint::Make(m_dndStack->frontOrigin().x(), m_dndStack->frontOrigin().y()),
-            DESK_WINDOW_ICON_SIZE, Assets::WindowShadow, std::move(flights), [this]{ gatherFinished(); });
+            options.iconSize, Assets::WindowShadow, std::move(flights), [this]{ gatherFinished(); });
     }
     else if (m_dndStack)
         gatherFinished(); // None in view to fly: the whole stack right away
@@ -1873,6 +2194,8 @@ void FolderWindow::windowStateEvent(const CZWindowStateEvent &e)
     // Active: its menus in the menu bar (see MCommands). Inactive: the desktop's, unless another window is active
     if (!e.newState.has(CZWinActivated))
         GetDesk()->windowDeactivated();
+    else if (!picker())
+        GetDesk()->viewOptionsFollow(this);
 }
 
 void FolderWindow::layoutEvent(const CZLayoutEvent &e)
@@ -2274,7 +2597,10 @@ void FolderWindow::openItemsMenu(const CZPointerButtonEvent &event) noexcept
         menu.addAction("Open", [this]{ openSelection(); });
 
         if (single && folder)
+        {
             menu.addAction("Open in New Window", [this]{ openSelection(true); });
+            menu.addAction("Launch Terminal from Here", [dir = first.path]{ GetDesk()->openTerminal(dir); });
+        }
 
         menu.addAction("Get Info", [this]{ infoSelection(); });
 
@@ -2357,5 +2683,8 @@ void FolderWindow::openFolderMenu(const CZPointerButtonEvent &event) noexcept
         menu.addDivider();
         menu.addAction("Show Hidden Files", [this]{ setShowsHidden(!m_showsHidden); }).setChecked(m_showsHidden);
         menu.addAction("Open in New Window", [dir = m_dir]{ GetDesk()->openFolder(dir, true); });
+        menu.addAction("Launch Terminal from Here", [dir = m_dir]{ GetDesk()->openTerminal(dir); });
+        menu.addDivider();
+        menu.addAction("Show View Options", [this]{ GetDesk()->toggleViewOptions(this); }).setChecked(GetDesk()->showsViewOptions());
     });
 }

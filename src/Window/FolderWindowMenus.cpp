@@ -14,7 +14,7 @@ namespace fs = std::filesystem;
  *
  * - File: New Window, New Folder, Open, Open in New Window, Get Info, Find, Rename, Move to Trash, Close Window
  * - Edit: Cut, Copy, Paste (files, see Desk::copyFiles()), Select All (Undo and Redo disabled)
- * - View: as Icons / as List, Sort By (Name, Date Modified, Size, Kind), Show Hidden Files
+ * - View: as Icons / as List, Sort By (Name, Date Modified, Size, Kind), Show Hidden Files, Show View Options
  * - Go: Back, Forward, Enclosing Folder, the user folders and Computer
  *
  * A file chooser's only have what the dialog does: File (Open or Save, New Folder, Cancel), Edit
@@ -50,6 +50,13 @@ void FolderWindow::addViewAndGo(std::vector<MCommands::Menu> &menus) noexcept
     }
 
     view.items.insert(view.items.end(), { "<", "-", "hidden" });
+
+    if (!picker())
+    {
+        commands.add("view-options", "Show View Options", "⌃J", [this]{ GetDesk()->toggleViewOptions(this); }, {}, []{ return GetDesk()->showsViewOptions(); });
+        view.items.insert(view.items.end(), { "-", "view-options" });
+    }
+
     menus.emplace_back(std::move(view));
 
     /* Go */

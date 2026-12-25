@@ -124,17 +124,18 @@ MenuBar::MenuBar() noexcept
     for (const Int32 size : DESK_ICON_SIZES)
     {
         const std::string id { "size-" + std::to_string(size) };
-        c.add(id, std::to_string(size) + " pt", "", [desk, size]{ desk->setIconSize(size); }, {}, [desk, size]{ return desk->settings.iconSize == size; });
+        c.add(id, std::to_string(size) + " pt", "", [desk, size]{ desk->setIconSize(size); }, {}, [desk, size]{ return desk->settings.icons.iconSize == size; });
         view.items.emplace_back(id);
     }
 
     c.add("larger", "Larger Icons", "⌃+", [desk]{ desk->setIconSize(desk->largerIconSize()); },
-          [desk]{ return desk->settings.iconSize < DESK_ICON_SIZE_MAX; });
+          [desk]{ return desk->settings.icons.iconSize < DESK_ICON_SIZE_MAX; });
     c.add("smaller", "Smaller Icons", "⌃−", [desk]{ desk->setIconSize(desk->smallerIconSize()); },
-          [desk]{ return desk->settings.iconSize > DESK_ICON_SIZE_MIN; });
+          [desk]{ return desk->settings.icons.iconSize > DESK_ICON_SIZE_MIN; });
+    c.add("view-options", "Show View Options", "⌃J", [desk]{ desk->toggleViewOptions(nullptr); }, {}, [desk]{ return desk->showsViewOptions(); });
     c.add("show-picture", "Show Desktop Picture", "", [desk]{ desk->setUsePicture(!desk->settings.usePicture); },
           [desk]{ return !desk->settings.picture.empty(); }, [desk]{ return desk->settings.showsPicture(); });
-    view.items.insert(view.items.end(), { "<", "larger", "smaller", "-", "show-picture" });
+    view.items.insert(view.items.end(), { "<", "larger", "smaller", "-", "view-options", "-", "show-picture" });
 
     for (const auto &[title, fit] : { std::pair { "Fill Screen", Settings::Fit::Cover }, std::pair { "Fit to Screen", Settings::Fit::Contain },
                                       std::pair { "Stretch to Fill Screen", Settings::Fit::Fill } })

@@ -1,59 +1,89 @@
 #include <Nodes/FolderItem.h>
-#include <CZ/Core/Events/CZColorSchemeEvent.h>
 #include <CZ/Ream/RImage.h>
-#include <cmath>
 
-SkSize FolderItem::CellSize() noexcept
+// The names over the background chosen (see IconViewOptions::background)
+static ItemLabel::Backdrop BackdropOf(const IconViewOptions &options) noexcept
 {
-    // The icon's box, the gap and two lines of text (see ItemLabel)
-    const Int32 box { DESK_WINDOW_ICON_SIZE + 2 * DESK_ICON_PADDING };
-    const Int32 lineHeight { Int32(std::ceil(DESK_WINDOW_LABEL_FONT_SIZE * 1.3f)) };
-    return SkSize::Make(DESK_WINDOW_CELL_WIDTH, box + DESK_LABEL_GAP + DESK_LABEL_LINES * lineHeight + 2);
+    using Background = IconViewOptions::Background;
+
+    if (options.background == Background::Picture && !options.picture.empty())
+        return ItemLabel::Backdrop::Picture;
+
+    if (options.background != Background::Color)
+        return ItemLabel::Backdrop::Default;
+
+    const float luminance { 0.299f * SkColorGetR(options.color) + 0.587f * SkColorGetG(options.color) + 0.114f * SkColorGetB(options.color) };
+    return luminance > 140.f ? ItemLabel::Backdrop::Light : ItemLabel::Backdrop::Dark;
 }
 
-FolderItem::FolderItem(const DeskEntry &entry, AKNode *parent) noexcept :
+FolderItem::FolderItem(const IconViewOptions &options, const DeskEntry &entry, AKNode *parent) noexcept :
     AKContainer(YGFlexDirectionColumn, false, parent),
+    m_options(options),
     m_entry(entry)
 {
     // Clicks are handled by the window (see FolderWindow::pointerButtonEvent())
 
     layout().setAlignItems(YGAlignCenter);
-    layout().setWidth(DESK_WINDOW_CELL_WIDTH);
     layout().setFlexShrink(0.f);
-
-    const Int32 box { DESK_WINDOW_ICON_SIZE + 2 * DESK_ICON_PADDING };
-    iconBox.layout().setWidth(box);
-    iconBox.layout().setHeight(box);
     iconBox.layout().setAlignItems(YGAlignCenter);
     iconBox.layout().setJustifyContent(YGJustifyCenter);
-    iconBox.layout().setMargin(YGEdgeBottom, DESK_LABEL_GAP);
-    icon.layout().setWidth(DESK_WINDOW_ICON_SIZE);
-    icon.layout().setHeight(DESK_WINDOW_ICON_SIZE);
+    iconBox.layout().setFlexShrink(0.f);
+    label.layout().setFlexShrink(0.f);
 
-    label.setWidth(DESK_WINDOW_CELL_WIDTH);
     label.setText(entry.name);
+    applyOptions();
 
-    // Every cell (in view or kept for later), so none keeps waiting for one already decoded
-    GetDesk()->assets.onThumbnailReady.subscribe(this, [this](const std::filesystem::path &path){ thumbnailReady(path.string()); });
+    GetDesk()->details->onInfoChanged.subscribe(this, [this](const std::filesystem::path &path){
+        if (m_options.itemInfo && path == m_entry.path)
+            updateInfo();
+    });
 
     // A cell created empty shows nothing until it's given a file (see FolderWindow)
     if (!entry.path.empty())
+    {
         updateImage();
+        updateInfo();
+    }
 }
 
-FolderItem::~FolderItem() noexcept
+void FolderItem::setOptions(const IconViewOptions &options) noexcept
 {
-    cancelThumbnail();
-}
-
-void FolderItem::cancelThumbnail() noexcept
-{
-    // Not needed anymore (e.g. the cell scrolled out of view): not decoded unless others wait for it
-    if (m_waitingThumbnail.empty())
+    if (m_options == options)
         return;
 
-    GetDesk()->assets.cancelThumbnail(m_waitingThumbnail);
-    m_waitingThumbnail.clear();
+    m_options = options;
+    applyOptions();
+
+    if (!m_entry.path.empty())
+    {
+        updateImage();
+        updateInfo();
+    }
+}
+
+void FolderItem::applyOptions() noexcept
+{
+    const SkISize cell { m_options.gridCell() };
+    const Int32 box { m_options.iconBox() };
+
+    layout().setFlexDirection(m_options.labelRight ? YGFlexDirectionRow : YGFlexDirectionColumn);
+    layout().setWidth(cell.width());
+    layout().setHeight(cell.height());
+    iconBox.layout().setWidth(box);
+    iconBox.layout().setHeight(box);
+    iconBox.layout().setMargin(YGEdgeBottom, m_options.labelRight ? 0.f : DESK_LABEL_GAP);
+    iconBox.layout().setMargin(YGEdgeRight, m_options.labelRight ? DESK_LABEL_GAP : 0.f);
+    icon.layout().setWidth(m_options.iconSize);
+    icon.layout().setHeight(m_options.iconSize);
+    label.setOptions(m_options);
+    label.setWidth(m_options.labelWidth(cell));
+    label.setBackdrop(BackdropOf(m_options));
+    updateSelectionColor();
+}
+
+void FolderItem::updateInfo() noexcept
+{
+    label.setInfo(m_options.itemInfo ? GetDesk()->details->info(m_entry) : std::string {});
 }
 
 void FolderItem::setEntry(const DeskEntry &entry) noexcept
@@ -62,6 +92,7 @@ void FolderItem::setEntry(const DeskEntry &entry) noexcept
     const bool imageChanged { entry.path != m_entry.path || entry.mimeType != m_entry.mimeType || entry.launcher != m_entry.launcher };
     m_entry = entry;
     label.setText(entry.name);
+    updateInfo();
 
     if (imageChanged)
         updateImage();
@@ -100,49 +131,23 @@ void FolderItem::setDropTarget(bool target) noexcept
 
 void FolderItem::updateSelectionColor() noexcept
 {
-    iconBox.setBackgroundColor(m_selected || m_dropTarget ? DESK_WINDOW_ICON_SELECTION : CZAdaptiveColor(SK_ColorTRANSPARENT));
+    CZAdaptiveColor color { SK_ColorTRANSPARENT };
+
+    if (m_selected || m_dropTarget)
+        switch (BackdropOf(m_options))
+        {
+        case ItemLabel::Backdrop::Default: color = DESK_WINDOW_ICON_SELECTION; break;
+        case ItemLabel::Backdrop::Light: color = DESK_WINDOW_ICON_SELECTION.light(); break;
+        case ItemLabel::Backdrop::Dark: color = DESK_WINDOW_ICON_SELECTION.dark(); break;
+        case ItemLabel::Backdrop::Picture: color = DESK_ICON_SELECTION; break;
+        }
+
+    iconBox.setBackgroundColor(color);
 }
 
 void FolderItem::updateImage() noexcept
 {
-    auto &assets { GetDesk()->assets };
-
-    if (m_entry.kind == DeskEntry::Kind::File && !m_entry.launcher && Assets::HasPreview(m_entry.mimeType))
-    {
-        // Already waiting for it (e.g. updated with the same file)
-        if (m_waitingThumbnail == m_entry.path)
-        {
-            icon.setImage(assets.icon(m_entry));
-            return;
-        }
-
-        // Another file now: the previous one isn't needed
-        cancelThumbnail();
-
-        // Loaded at 2x so they stay sharp on HiDPI screens (decoded in the background).
-        if (auto thumb { assets.thumbnail(m_entry.path, DESK_WINDOW_ICON_SIZE * 2, m_entry.mimeType) })
-        {
-            icon.setImage(thumb);
-            return;
-        }
-
-        m_waitingThumbnail = m_entry.path; // Shown once ready (see thumbnailReady())
-    }
-    else
-        cancelThumbnail();
-
-    // The themed icon, drawn with its shadow (through the AssetBroker) at the exact size it's drawn at.
-    icon.setImage(assets.icon(m_entry));
-}
-
-void FolderItem::thumbnailReady(const std::string &path) noexcept
-{
-    // Decoded: not waited for anymore (out of the queue)
-    if (m_waitingThumbnail.string() == path)
-        m_waitingThumbnail.clear();
-
-    if (m_entry.path.string() == path)
-        updateImage();
+    icon.setImage(m_image.get(m_entry, m_options.iconSize, m_options.preview));
 }
 
 bool FolderItem::contains(const SkPoint &pos) const noexcept

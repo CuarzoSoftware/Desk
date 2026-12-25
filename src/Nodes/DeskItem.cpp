@@ -1,11 +1,11 @@
 #include <Nodes/DeskItem.h>
 #include <Core/Desk.h>
 #include <CZ/Ream/RImage.h>
-#include <cmath>
 
-DeskItem::DeskItem(const DeskEntry &entry, Int32 iconSize, AKNode *parent) noexcept :
+DeskItem::DeskItem(const DeskEntry &entry, const IconOptions &options, AKNode *parent) noexcept :
     AKContainer(YGFlexDirectionColumn, false, parent),
-    m_entry(entry)
+    m_entry(entry),
+    m_options(options)
 {
     // Only the icon and the label's text take input (see updateLabelInput()).
     setPassive();
@@ -15,19 +15,16 @@ DeskItem::DeskItem(const DeskEntry &entry, Int32 iconSize, AKNode *parent) noexc
 
     iconBox.layout().setAlignItems(YGAlignCenter);
     iconBox.layout().setJustifyContent(YGJustifyCenter);
-    iconBox.layout().setMargin(YGEdgeBottom, DESK_LABEL_GAP);
+    iconBox.layout().setFlexShrink(0.f);
+    label.layout().setFlexShrink(0.f);
 
     label.setText(entry.name);
-    setIconSize(iconSize);
-    updateImage();
-}
+    applyOptions();
 
-SkISize DeskItem::CellSize(Int32 iconSize) noexcept
-{
-    const Int32 box { iconSize + 2 * DESK_ICON_PADDING };
-    const Int32 lineHeight { Int32(std::ceil(DESK_LABEL_FONT_SIZE * 1.3f)) };
-    const Int32 labelHeight { DESK_LABEL_LINES * lineHeight + 2 };
-    return { std::max(box + 32, 76), box + DESK_LABEL_GAP + labelHeight };
+    GetDesk()->details->onInfoChanged.subscribe(this, [this](const std::filesystem::path &path){
+        if (m_options.itemInfo && path == m_entry.path)
+            updateInfo();
+    });
 }
 
 void DeskItem::setEntry(const DeskEntry &entry) noexcept
@@ -35,27 +32,45 @@ void DeskItem::setEntry(const DeskEntry &entry) noexcept
     const bool imageChanged { entry.mimeType != m_entry.mimeType || entry.launcher != m_entry.launcher };
     m_entry = entry;
     label.setText(entry.name);
-    updateLabelInput();
+    updateInfo();
 
     if (imageChanged)
         updateImage();
 }
 
-void DeskItem::setIconSize(Int32 iconSize) noexcept
+void DeskItem::setOptions(const IconOptions &options) noexcept
 {
-    m_iconSize = iconSize;
-    const SkISize cell { CellSize(iconSize) };
-    const Int32 box { iconSize + 2 * DESK_ICON_PADDING };
+    if (m_options == options)
+        return;
 
+    m_options = options;
+    applyOptions();
+}
+
+void DeskItem::applyOptions() noexcept
+{
+    const SkISize cell { m_options.cell() };
+    const Int32 box { m_options.iconBox() };
+
+    layout().setFlexDirection(m_options.labelRight ? YGFlexDirectionRow : YGFlexDirectionColumn);
     layout().setWidth(cell.width());
     layout().setHeight(cell.height());
     iconBox.layout().setWidth(box);
     iconBox.layout().setHeight(box);
-    icon.layout().setWidth(iconSize);
-    icon.layout().setHeight(iconSize);
-    label.setWidth(cell.width());
-    updateLabelInput();
+    iconBox.layout().setMargin(YGEdgeBottom, m_options.labelRight ? 0.f : DESK_LABEL_GAP);
+    iconBox.layout().setMargin(YGEdgeRight, m_options.labelRight ? DESK_LABEL_GAP : 0.f);
+    icon.layout().setWidth(m_options.iconSize);
+    icon.layout().setHeight(m_options.iconSize);
+    label.setOptions(m_options);
+    label.setWidth(m_options.labelWidth(cell));
+    updateInfo();
     updateImage();
+}
+
+void DeskItem::updateInfo() noexcept
+{
+    label.setInfo(m_options.itemInfo ? GetDesk()->details->info(m_entry) : std::string {});
+    updateLabelInput();
 }
 
 void DeskItem::setSelected(bool selected) noexcept
@@ -104,10 +119,15 @@ void DeskItem::updateImage() noexcept
             return;
         }
 
-    if (m_entry.kind == DeskEntry::Kind::File && !m_entry.launcher && Assets::HasPreview(m_entry.mimeType))
+    if (m_options.preview && m_entry.kind == DeskEntry::Kind::File && !m_entry.launcher && Assets::HasPreview(m_entry.mimeType))
     {
-        // Thumbnails are loaded at 2x so they stay sharp on HiDPI screens.
-        if (auto thumb { assets.thumbnail(m_entry.path, m_iconSize * 2, m_entry.mimeType) })
+        // Thumbnails are loaded at 2x so they stay sharp on HiDPI screens (a smaller one it had meanwhile).
+        auto thumb { assets.thumbnail(m_entry.path, m_options.iconSize * 2, m_entry.mimeType) };
+
+        if (!thumb)
+            thumb = assets.cachedThumbnail(m_entry.path);
+
+        if (thumb)
         {
             icon.setImage(thumb);
             return;

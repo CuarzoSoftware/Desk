@@ -13,7 +13,7 @@
 static constexpr SkScalar DividerHitWidth { 9.f };
 static constexpr SkScalar DividerOutside { 4.f };
 
-// The column before @p column (its title's divider resizes it)
+// The column before @p column
 static FolderListHeader::Column Previous(FolderListHeader::Column column) noexcept
 {
     using Column = FolderListHeader::Column;
@@ -68,19 +68,29 @@ FolderListHeader::Divider::Divider(FolderListHeader &header, Column column, AKNo
 
     onBegin.subscribe(this, [this]{
         DeskListColumns columns { this->header.m_columns };
-        m_startWidth = this->header.width(columns, this->column);
+        m_startWidth = this->header.width(columns, resized());
     });
 
     // Its column is at its left: dragging it right widens it
-    onDrag.subscribe(this, [this](SkScalar distance){ this->header.resize(this->column, m_startWidth + Int32(std::round(distance)), false); });
+    onDrag.subscribe(this, [this](SkScalar distance){ this->header.resize(resized(), m_startWidth + Int32(std::round(distance)), false); });
     onEnd.subscribe(this, [this]{
         DeskListColumns columns { this->header.m_columns };
-        this->header.resize(this->column, this->header.width(columns, this->column), true);
+        this->header.resize(resized(), this->header.width(columns, resized()), true);
     });
 
     line.setPassive();
     line.layout().setWidth(1.f);
     line.layout().setHeight(14.f);
+}
+
+FolderListHeader::Column FolderListHeader::Divider::resized() const noexcept
+{
+    const DeskListColumns &columns { header.m_columns };
+
+    // The next one shown at its left (the name's always is)
+    for (Column c { column };; c = Previous(c))
+        if (c == Column::Name || (c == Column::Date && columns.showDate) || (c == Column::Size && columns.showSize))
+            return c;
 }
 
 void FolderListHeader::endResize() noexcept
@@ -122,9 +132,15 @@ FolderListHeader::FolderListHeader(SkScalar inset, AKNode *parent) noexcept :
 
 SkScalar FolderListHeader::ContentWidth(const DeskListColumns &columns, SkScalar inset) noexcept
 {
-    // The padding, the columns and the gaps between them
-    return 2.f * (inset + DESK_LIST_PADDING) + SkScalar(columns.name + columns.date + columns.size + columns.kind)
-           + 3.f * DESK_LIST_GAP;
+    // The padding, the columns shown and the gaps between them
+    SkScalar width { 2.f * (inset + DESK_LIST_PADDING) + SkScalar(columns.name) };
+
+    for (const auto &[shown, column] : { std::pair { columns.showDate, columns.date }, std::pair { columns.showSize, columns.size },
+                                         std::pair { columns.showKind, columns.kind } })
+        if (shown)
+            width += SkScalar(column) + DESK_LIST_GAP;
+
+    return width;
 }
 
 Int32 &FolderListHeader::width(DeskListColumns &columns, Column column) const noexcept
@@ -148,6 +164,9 @@ void FolderListHeader::setColumns(const DeskListColumns &columns) noexcept
     date.box.layout().setWidth(columns.date);
     size.box.layout().setWidth(columns.size);
     kind.box.layout().setWidth(columns.kind);
+    date.box.setVisible(columns.showDate);
+    size.box.setVisible(columns.showSize);
+    kind.box.setVisible(columns.showKind);
 
     // As wide as the window, or wider (scrolled with the list)
     layout().setMinWidth(ContentWidth(columns, m_padding - DESK_LIST_PADDING));
@@ -203,7 +222,7 @@ std::optional<FolderListHeader::Column> FolderListHeader::columnAt(const SkPoint
 
     // Dragged to resize, not clicked to sort
     for (const Divider *d : { &date.divider, &size.divider, &kind.divider })
-        if (SkRect::Make(d->worldRect()).contains(pos.x(), pos.y()))
+        if (d->parent()->visible() && SkRect::Make(d->worldRect()).contains(pos.x(), pos.y()))
             return std::nullopt;
 
     const std::pair<const Title*, Column> titles[] {
@@ -211,8 +230,9 @@ std::optional<FolderListHeader::Column> FolderListHeader::columnAt(const SkPoint
 
     // Each title up to the next one (the gaps belong to the one on their left)
     for (const auto &[t, column] : titles)
-        if (pos.x() < SkScalar(t->box.worldRect().right()) + DESK_LIST_GAP)
+        if (t->box.visible() && pos.x() < SkScalar(t->box.worldRect().right()) + DESK_LIST_GAP)
             return column;
 
-    return Column::Kind;
+    // Past the last one shown
+    return m_columns.showKind ? Column::Kind : m_columns.showSize ? Column::Size : m_columns.showDate ? Column::Date : Column::Name;
 }

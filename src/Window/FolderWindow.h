@@ -2,6 +2,7 @@
 #define FOLDERWINDOW_H
 
 #include <Core/Types.h>
+#include <Core/ViewOptions.h>
 #include <Core/Desk.h>
 #include <Nodes/FolderItem.h>
 #include <Window/FolderSidebar.h>
@@ -170,7 +171,25 @@ public:
     void setListView(bool list) noexcept;
     bool listView() const noexcept { return m_listView; }
 
-    using SortColumn = FolderListHeader::Column;
+    /* How the files are shown (see ViewOptions.h): the folder's own options, else the defaults.
+     * Changing them gives the folder its own (only for the view shown). */
+    const IconViewOptions &iconOptions() const noexcept { return m_icons; }
+    const ListViewOptions &listOptions() const noexcept { return m_list; }
+
+    /// @p save: false while a slider is being dragged.
+    void setIconOptions(const IconViewOptions &options, bool save = true) noexcept;
+    void setListOptions(const ListViewOptions &options, bool save = true) noexcept;
+
+    /// The folder is always shown in @p view (and the folders in it with @p browse).
+    void setAlwaysOpen(FolderOptions::View view, bool browse) noexcept;
+
+    /// The options of the view shown are now the defaults, for every folder without its own.
+    void useOptionsAsDefaults() noexcept;
+
+    /// The folder, the view or its options changed (see ViewOptionsWindow).
+    CZSignal<> onViewChanged;
+
+    using SortColumn = DeskSortColumn;
 
     /// Sorts the files by @p column (both views).
     void sortBy(SortColumn column, bool ascending) noexcept;
@@ -210,6 +229,9 @@ public:
         // List view only: the column titles, scrolled horizontally with the list (in a clipping box)
         AKContainer listHeaderClip { YGFlexDirectionRow, true, this };
         FolderListHeader listHeader { DESK_WINDOW_LIST_INSET, &listHeaderClip };
+        // Behind the icons, a color or a picture (see IconViewOptions::background)
+        AKSolidColor gridBackground { SK_ColorTRANSPARENT, this };
+        AKImageFrame gridPicture { &gridBackground };
         AKGridView grid { this }; // The files' icons (FolderItem cells)
         AKListView list { this }; // The files' rows (FolderListRow cells)
         SelectionBox selectionBox { this }; // Rubber band selection, over the files
@@ -373,6 +395,31 @@ private:
     /// The image of @p index's icon (its thumbnail if it's in view with one).
     std::shared_ptr<RImage> iconImage(size_t index) const noexcept;
 
+    /* View options */
+
+    /// Shows the files as the folder shown wants (its own options, else the defaults).
+    void applyViewOptions() noexcept;
+
+    /// The view options shown reach the views (@p force: even if they didn't change).
+    void applyIcons(const IconViewOptions &options, bool force = false) noexcept;
+    void applyList(const ListViewOptions &options, bool force = false) noexcept;
+
+    /// The folder's options in Settings, created if it has none.
+    FolderOptions &ownOptions() noexcept;
+
+    /// Whether the folder has its own options for the view shown.
+    bool hasOwnOptions() const noexcept;
+
+    /// The sort order of the view shown is shown.
+    void applySort() noexcept;
+
+    /// Shows the files as a list or icons, without choosing it (see setListView()).
+    void showView(bool list) noexcept;
+
+    /// The size of the folders shown (see ListViewOptions::calculateSizes): asked for, or forgotten.
+    void updateFolderSizes() noexcept;
+    void folderSizeChanged(const std::filesystem::path &dir) noexcept;
+
     /* List columns */
 
     /// Shows m_columns (header, rows, the list's content width).
@@ -426,6 +473,17 @@ private:
     std::string m_lastSelectedKey; // Where the arrow keys move from
     std::string m_anchorKey;       // Where a Shift+click range starts (the list, see selectRange())
     bool m_listView { false };
+
+    // How the files are shown (see applyViewOptions()), and what the user chose for this window: it
+    // goes with it from folder to folder (those with their own options have theirs)
+    IconViewOptions m_icons;
+    ListViewOptions m_list;
+    bool m_windowListView { false };
+    std::optional<std::pair<SortColumn, bool>> m_windowSort;
+    bool m_optionsPending { false };  // Another folder: applied once its files are shown
+    std::filesystem::path m_optionsDir;                            // The last applied
+    FolderOptions::View m_optionsView { FolderOptions::View::Any }; // And the view it always opens in
+    CZTimer m_sizesTimer;             // Folder sizes known: sorted again, once for several
 
     // The list's columns: the shared ones (Settings::listColumns), with the name's width for this
     // window's width (see layoutNameColumn())

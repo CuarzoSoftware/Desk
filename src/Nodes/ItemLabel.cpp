@@ -49,6 +49,41 @@ void ItemLabel::setWidth(Int32 width) noexcept
     update();
 }
 
+void ItemLabel::setOptions(const IconOptions &options) noexcept
+{
+    const bool changed { options.textSize != m_options.textSize || options.labelRight != m_options.labelRight ||
+                         options.itemInfo != m_options.itemInfo };
+    m_options = options;
+
+    if (changed)
+        update();
+}
+
+void ItemLabel::setInfo(const std::string &info) noexcept
+{
+    if (m_info == info)
+        return;
+
+    m_info = info;
+
+    if (m_options.itemInfo)
+        update();
+}
+
+void ItemLabel::setBackdrop(Backdrop backdrop) noexcept
+{
+    if (m_backdrop == backdrop)
+        return;
+
+    m_backdrop = backdrop;
+    dropLooks();
+}
+
+CZColorScheme ItemLabel::textScheme() const noexcept
+{
+    return m_backdrop == Backdrop::Light ? CZColorScheme::Light : m_backdrop == Backdrop::Dark ? CZColorScheme::Dark : colorScheme();
+}
+
 void ItemLabel::setSelected(bool selected) noexcept
 {
     if (m_selected == selected)
@@ -60,7 +95,7 @@ void ItemLabel::setSelected(bool selected) noexcept
 
 SkScalar ItemLabel::fontSize() const noexcept
 {
-    return m_style == Style::Desktop ? DESK_LABEL_FONT_SIZE : DESK_WINDOW_LABEL_FONT_SIZE;
+    return SkScalar(m_options.textSize);
 }
 
 SkFontStyle ItemLabel::fontStyle() const noexcept
@@ -81,7 +116,7 @@ int ItemLabel::lookIndex() const noexcept
 std::unique_ptr<Paragraph> ItemLabel::buildParagraph(int look) const noexcept
 {
     ParagraphStyle paragraphStyle;
-    paragraphStyle.setTextAlign(TextAlign::kCenter);
+    paragraphStyle.setTextAlign(m_options.labelRight ? TextAlign::kLeft : TextAlign::kCenter);
     paragraphStyle.setTextDirection(TextDirection::kLtr);
     paragraphStyle.setMaxLines(DESK_LABEL_LINES);
     paragraphStyle.setEllipsis(u"…");
@@ -92,8 +127,8 @@ std::unique_ptr<Paragraph> ItemLabel::buildParagraph(int look) const noexcept
 
     SkColor color { DESK_LABEL_COLOR };
 
-    if (m_style == Style::Window && look != LookSelected)
-        color = AKTheme::Label.resolve(colorScheme());
+    if (m_style == Style::Window && look != LookSelected && !(overPicture() && look == LookNormal))
+        color = AKTheme::Label.resolve(look == LookNormal ? textScheme() : colorScheme());
 
     // The theme's style has a foreground paint, which overrides setColor().
     SkPaint paint;
@@ -104,7 +139,7 @@ std::unique_ptr<Paragraph> ItemLabel::buildParagraph(int look) const noexcept
     style.resetShadows();
 
     // Readable over any picture: a tight dark shadow plus a soft halo (none when highlighted).
-    if (m_style == Style::Desktop && look == LookNormal)
+    if (overPicture() && look == LookNormal)
     {
         style.addShadow(TextShadow(DESK_LABEL_SHADOW, SkPoint::Make(0.f, 1.f), 1.2));
         style.addShadow(TextShadow(0x80000000, SkPoint::Make(0.f, 0.f), 2.5));
@@ -119,11 +154,50 @@ std::unique_ptr<Paragraph> ItemLabel::buildParagraph(int look) const noexcept
     return paragraph;
 }
 
+std::unique_ptr<Paragraph> ItemLabel::buildInfo() const noexcept
+{
+    ParagraphStyle paragraphStyle;
+    paragraphStyle.setTextAlign(m_options.labelRight ? TextAlign::kLeft : TextAlign::kCenter);
+    paragraphStyle.setMaxLines(1);
+    paragraphStyle.setEllipsis(u"…");
+
+    // Not highlighted, so the same color selected or not
+    const SkColor color { overPicture() ? DESK_PICTURE_INFO_COLOR : DESK_ITEM_INFO_COLOR.resolve(textScheme()) };
+    TextStyle style { theme()->DefaultTextStyle };
+    style.setFontSize(SkScalar(m_options.infoSize()));
+    style.setFontStyle(fontStyle());
+    SkPaint paint;
+    paint.setColor(color);
+    paint.setAntiAlias(true);
+    style.setColor(color);
+    style.setForegroundPaint(paint);
+    style.resetShadows();
+
+    if (overPicture())
+    {
+        style.addShadow(TextShadow(DESK_LABEL_SHADOW, SkPoint::Make(0.f, 1.f), 1.2));
+        style.addShadow(TextShadow(0x80000000, SkPoint::Make(0.f, 0.f), 2.5));
+    }
+
+    auto builder { ParagraphBuilder::make(paragraphStyle, AKApp::Get()->fontCollection()) };
+    builder->pushStyle(style);
+    builder->addText(m_info.c_str());
+    builder->pop();
+    auto paragraph { builder->Build() };
+    paragraph->layout(std::max(1, m_width - 2 * DESK_LABEL_PADDING_X));
+    return paragraph;
+}
+
 void ItemLabel::update() noexcept
 {
     // The layout is the same for every look (colors and shadows don't change it).
     m_paragraph = buildParagraph(LookSelected);
     m_size = { m_width, Int32(std::ceil(m_paragraph->getHeight())) + 2 };
+
+    m_infoY = m_size.height();
+
+    if (m_options.itemInfo && !m_info.empty())
+        m_size.fHeight += IconOptions::LineHeight(m_options.infoSize());
 
     // Skia's line metrics leave the ellipsis out of the line width: measure it to highlight it too.
     m_ellipsisWidth = 0.f;
@@ -242,6 +316,9 @@ std::shared_ptr<RImage> ItemLabel::renderLook(int look) noexcept
             m_paragraph->paint(c, DESK_LABEL_PADDING_X, 1.f);
         else
             buildParagraph(look)->paint(c, DESK_LABEL_PADDING_X, 1.f);
+
+        if (m_options.itemInfo && !m_info.empty())
+            buildInfo()->paint(c, DESK_LABEL_PADDING_X, SkScalar(m_infoY));
     }
 
     return surface->image();

@@ -30,8 +30,10 @@ Desktop for Cuarzo OS, built on Marco (Wayland layer shell). It has three jobs:
   `mimeapps.list` and the installed apps' MIME types. For example, a photo opens in the photo viewer.
 - Drag icons to another cell to move them. Positions are remembered. Drag them onto other apps to
   hand them the files.
-- Right click an icon for Open, Open With, Set Desktop Picture, Move to Trash or Eject.
-- Right click the desktop for New Folder, the background options, Clean Up or Open Desktop Folder.
+- Right click an icon for Open, Open With, Set Desktop Picture, Move to Trash or Eject. Folders and
+  disks also have Launch Terminal from Here.
+- Right click the desktop for New Folder, the background options, Clean Up, Open Desktop Folder or
+  Launch Terminal from Here.
 - The desktop refreshes when the folder changes or a disk is mounted or unmounted.
 
 ## Folder windows
@@ -44,6 +46,8 @@ Folders and disks opened from the desktop, the dock's Desk tile or the Go menu o
 - Double click a folder to open it in the same window (Ctrl+double click: a new window). Other files
   open with their default apps. Back and forward go through the folders shown before.
 - Right click for Open, Open With, Set Desktop Picture, Move to Trash, New Folder or Show Hidden Files.
+- Right click a folder, or a window's background, for **Launch Terminal from Here**: the default
+  terminal, chosen in System Settings (General).
 - The **search field** at the toolbar's right (⌃F, or **File > Find**) finds the files whose names
   contain what you type, in the folder and all its subfolders. Matches appear as they're found,
   closest folders first, and work like any other file (open, drag, rename, trash). Clear the field
@@ -56,6 +60,23 @@ Folders and disks opened from the desktop, the dock's Desk tile or the Go menu o
   button deletes everything in it for good, after asking.
 - The window follows the folder's changes. If the folder goes away (deleted, its disk ejected), it
   shows the closest folder that still exists.
+
+## View Options
+
+⌃J (Ctrl+J), **View > Show View Options** or the right click menu shows how the files are shown, like
+Finder's. It follows the window you're on, and changes are seen right away.
+
+- **The desktop** has its own options: sort order, icon size, grid spacing, text size, label position
+  (below or at the right of the icon), item info (a folder's items, a picture's size, a disk's free
+  space) and previews.
+- **Folders as icons** have the same ones and a background: a color or a picture.
+- **Folders as a list:** icon and text sizes, the columns shown, relative dates, folder sizes
+  (**Calculate all sizes**) and previews.
+- **Always open in icon/list view** keeps a folder in that view. **Browse in** does it for the
+  folders in it too.
+
+What you change is only for that folder. **Use as Defaults** makes it the options of every folder
+without its own. File choosers aren't affected.
 
 ## Get Info
 
@@ -106,6 +127,9 @@ Size=64
   - `Contain` shows the whole picture, with the color around it.
   - `Fill` stretches the picture.
 - `Color` is the background color. It also shows around a `Contain` picture.
+
+The options of **View Options** are in `[Icons]` (the desktop), `[IconView]` and `[ListView]` (the
+defaults of folder windows) and a `[Folder …]` section for each folder with its own.
 
 The `[Positions]` section holds the cells of the icons you moved. Desk writes it.
 

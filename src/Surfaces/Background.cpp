@@ -188,7 +188,7 @@ void Background::rebuildItems() noexcept
 
     // Keep existing items (and their selection), create the new ones, drop the gone ones.
     std::vector<std::unique_ptr<DeskItem>> items;
-    m_iconSize = desk->settings.iconSize;
+    m_options = desk->settings.icons;
 
     for (const auto &entry : desk->entries())
     {
@@ -198,71 +198,69 @@ void Background::rebuildItems() noexcept
         {
             (*it)->setEntry(entry);
 
-            if ((*it)->iconSize() != m_iconSize)
-                (*it)->setIconSize(m_iconSize);
+            (*it)->setOptions(m_options);
 
             items.emplace_back(std::move(*it));
         }
         else
-            items.emplace_back(std::make_unique<DeskItem>(entry, m_iconSize, &icons));
+            items.emplace_back(std::make_unique<DeskItem>(entry, m_options, &icons));
     }
 
     m_items = std::move(items);
+    renameField.setTextOptions(m_options.textSize, m_options.labelRight);
     layoutItems();
 }
 
 void Background::updateGrid() noexcept
 {
-    m_cell = DeskItem::CellSize(m_iconSize);
-    const Int32 stepX { m_cell.width() + DESK_GRID_SPACING };
-    const Int32 stepY { m_cell.height() + DESK_GRID_SPACING };
+    m_cell = m_options.cell();
+    const Int32 stepX { m_cell.width() + m_options.gridSpacing };
+    const Int32 stepY { m_cell.height() + m_options.gridSpacing };
 
     // The icon is centered in its (wider) cell: the visible gap to the right edge is the cell's
-    // margin plus that inset. Make it equal to the gap below the top bar.
-    const Int32 box { m_iconSize + 2 * DESK_ICON_PADDING };
-    const Int32 inset { (m_cell.width() - box) / 2 };
+    // margin plus that inset. Make it equal to the gap below the top bar. (The names at the right
+    // of the icons reach their cell's edge)
+    const Int32 inset { m_options.labelRight ? 0 : m_options.iconOrigin(m_cell).x() };
     m_marginRight = std::max(0, DESK_EDGE_GAP - inset);
     m_marginTop = GetDesk()->topbarHeight() + DESK_EDGE_GAP;
 
-    m_cols = std::max(1, (m_size.width() - DESK_MARGIN_LEFT - m_marginRight + DESK_GRID_SPACING) / stepX);
-    m_rows = std::max(1, (m_size.height() - m_marginTop - DESK_MARGIN_BOTTOM + DESK_GRID_SPACING) / stepY);
+    m_cols = std::max(1, (m_size.width() - DESK_MARGIN_LEFT - m_marginRight + m_options.gridSpacing) / stepX);
+    m_rows = std::max(1, (m_size.height() - m_marginTop - DESK_MARGIN_BOTTOM + m_options.gridSpacing) / stepY);
 }
 
 SkIPoint Background::cellOrigin(const SkIPoint &cell) const noexcept
 {
     // Columns count from the right edge, like Finder.
     return {
-        m_size.width() - m_marginRight - m_cell.width() - cell.x() * (m_cell.width() + DESK_GRID_SPACING),
-        m_marginTop + cell.y() * (m_cell.height() + DESK_GRID_SPACING) };
+        m_size.width() - m_marginRight - m_cell.width() - cell.x() * (m_cell.width() + m_options.gridSpacing),
+        m_marginTop + cell.y() * (m_cell.height() + m_options.gridSpacing) };
 }
 
 SkIPoint Background::cellAt(const SkPoint &topLeft) const noexcept
 {
-    const float col { (m_size.width() - m_marginRight - m_cell.width() - topLeft.x()) / float(m_cell.width() + DESK_GRID_SPACING) };
-    const float row { (topLeft.y() - m_marginTop) / float(m_cell.height() + DESK_GRID_SPACING) };
+    const float col { (m_size.width() - m_marginRight - m_cell.width() - topLeft.x()) / float(m_cell.width() + m_options.gridSpacing) };
+    const float row { (topLeft.y() - m_marginTop) / float(m_cell.height() + m_options.gridSpacing) };
     return { std::clamp(Int32(std::lround(col)), 0, m_cols - 1), std::clamp(Int32(std::lround(row)), 0, m_rows - 1) };
 }
 
 SkIRect Background::iconRectAt(const SkIPoint &cell) const noexcept
 {
     const SkIPoint origin { cellOrigin(cell) };
-    const Int32 box { m_iconSize + 2 * DESK_ICON_PADDING };
-    return SkIRect::MakeXYWH(origin.x() + (m_cell.width() - box) / 2, origin.y(), box, box);
+    const SkIPoint icon { m_options.iconOrigin(m_cell) };
+    return SkIRect::MakeXYWH(origin.x() + icon.x(), origin.y() + icon.y(), m_options.iconBox(), m_options.iconBox());
 }
 
 SkIRect Background::labelBoxAt(const DeskItem &item) const noexcept
 {
-    const SkIPoint origin { cellOrigin(item.cell) };
-    return SkIRect::MakeXYWH(origin.x(), origin.y() + m_iconSize + 2 * DESK_ICON_PADDING + DESK_LABEL_GAP,
-                             m_cell.width(), Int32(item.label.layout().calculatedHeight()));
+    const Int32 height { item.label.size().height() };
+    const SkIPoint origin { cellOrigin(item.cell) + m_options.labelOrigin(m_cell, height) };
+    return SkIRect::MakeXYWH(origin.x(), origin.y(), m_options.labelWidth(m_cell), height);
 }
 
 SkRect Background::labelRectAt(const DeskItem &item) const noexcept
 {
-    const SkIPoint origin { cellOrigin(item.cell) };
-    SkRect rect { item.label.textBounds() };
-    rect.offset(origin.x(), origin.y() + m_iconSize + 2 * DESK_ICON_PADDING + DESK_LABEL_GAP);
-    return rect;
+    const SkIRect box { labelBoxAt(item) };
+    return item.label.textBounds().makeOffset(SkScalar(box.x()), SkScalar(box.y()));
 }
 
 void Background::layoutItems() noexcept
@@ -800,7 +798,7 @@ void Background::startDrag(DeskItem &grabbed) noexcept
 
     if (m_dragKeys.size() == 1)
     {
-        m_dndItem = std::make_unique<DeskItem>(grabbed.entry(), m_iconSize, m_dnd.get());
+        m_dndItem = std::make_unique<DeskItem>(grabbed.entry(), m_options, m_dnd.get());
         m_dndItem->layout().setPosition(YGEdgeLeft, 0.f);
         m_dndItem->layout().setPosition(YGEdgeTop, 0.f);
         m_dndItem->label.setSelected(true); // Only the label: setSelected() would also show the gray box
@@ -819,8 +817,8 @@ void Background::startDrag(DeskItem &grabbed) noexcept
         // (DragGather); then it becomes the whole stack with a count (gatherFinished()).
         const SkIRect iconRect { iconRectAt(grabbed.cell) };
         m_grabInIcon = {
-            std::clamp(Int32(m_pressPos.x()) - iconRect.x() - DESK_ICON_PADDING, 0, m_iconSize),
-            std::clamp(Int32(m_pressPos.y()) - iconRect.y() - DESK_ICON_PADDING, 0, m_iconSize) };
+            std::clamp(Int32(m_pressPos.x()) - iconRect.x() - DESK_ICON_PADDING, 0, m_options.iconSize),
+            std::clamp(Int32(m_pressPos.y()) - iconRect.y() - DESK_ICON_PADDING, 0, m_options.iconSize) };
 
         // The grabbed one in front and the others behind it, the farther the deeper: they all fly
         // (every icon of the desktop is in view). The stack shows the front-most
@@ -846,11 +844,11 @@ void Background::startDrag(DeskItem &grabbed) noexcept
             m_dragImages.emplace_back(i->icon.image());
             const SkIRect rect { iconRectAt(i->cell) };
             const Int32 depth { DragStack::LayerDepth(m_dragImages.size() - 1, others.size() + 1) };
-            flights.push_back({ i->icon.image(), SkRect::MakeXYWH(rect.x() + DESK_ICON_PADDING, rect.y() + DESK_ICON_PADDING, m_iconSize, m_iconSize), depth });
+            flights.push_back({ i->icon.image(), SkRect::MakeXYWH(rect.x() + DESK_ICON_PADDING, rect.y() + DESK_ICON_PADDING, m_options.iconSize, m_options.iconSize), depth });
         }
 
         m_dragImages.emplace_back(grabbed.icon.image()); // In front
-        m_dndStack = std::make_unique<DragStack>(m_iconSize, m_dnd.get());
+        m_dndStack = std::make_unique<DragStack>(m_options.iconSize, m_dnd.get());
         setDragImage({ grabbed.icon.image() }, 1);
     }
 
@@ -886,7 +884,7 @@ void Background::startDrag(DeskItem &grabbed) noexcept
             flight.from.offset(-icon.x(), -icon.y());
 
         m_gather = std::make_unique<DragGather>(*m_dnd, SkPoint::Make(m_dndStack->frontOrigin().x(), m_dndStack->frontOrigin().y()),
-            m_iconSize, Assets::DesktopShadow, std::move(flights), [this]{ gatherFinished(); });
+            m_options.iconSize, Assets::DesktopShadow, std::move(flights), [this]{ gatherFinished(); });
     }
 }
 
@@ -1127,10 +1125,14 @@ void Background::openItemsMenu(const CZPointerButtonEvent &event) noexcept
     m_menu->open(*this, SkIPoint::Make(Int32(pos.x()), Int32(pos.y())), event, [this, entries](ContextMenu &menu){
         auto *desk { GetDesk() };
         menu.addAction("Open", [this]{ openSelection(); });
-        menu.addAction("Get Info", [this]{ GetDesk()->showInfo(selectedEntries()); });
 
         const bool single { entries.size() == 1 };
         const DeskEntry *first { entries.front() };
+
+        if (single && (first->kind == DeskEntry::Kind::Volume || (!first->launcher && first->mimeType == "inode/directory")))
+            menu.addAction("Launch Terminal from Here", [dir = first->path]{ GetDesk()->openTerminal(dir); });
+
+        menu.addAction("Get Info", [this]{ GetDesk()->showInfo(selectedEntries()); });
 
         // Other apps that can open it (the default one is "Open").
         if (single && first->kind == DeskEntry::Kind::File && !first->launcher)
@@ -1233,13 +1235,15 @@ void Background::openDesktopMenu(const CZPointerButtonEvent &event) noexcept
             sortAction("Custom Order", Settings::SortBy::Custom);
             menu.addDivider();
             menu.addAction("Larger Icons", []{ GetDesk()->setIconSize(GetDesk()->largerIconSize()); },
-                           s.iconSize < DESK_ICON_SIZE_MAX);
+                           s.icons.iconSize < DESK_ICON_SIZE_MAX);
             menu.addAction("Smaller Icons", []{ GetDesk()->setIconSize(GetDesk()->smallerIconSize()); },
-                           s.iconSize > DESK_ICON_SIZE_MIN);
+                           s.icons.iconSize > DESK_ICON_SIZE_MIN);
             menu.addDivider();
+            menu.addAction("Show View Options", []{ GetDesk()->toggleViewOptions(nullptr); }).setChecked(desk->showsViewOptions());
             menu.addAction("Clean Up", []{ GetDesk()->clearPositions(); },
                            s.sortBy == Settings::SortBy::Custom && !s.positions.empty());
             menu.addAction("Open Desktop Folder", []{ GetDesk()->openFolder(GetDesk()->desktopDir()); });
+            menu.addAction("Launch Terminal from Here", []{ GetDesk()->openTerminal(GetDesk()->desktopDir()); });
         }
     });
 }

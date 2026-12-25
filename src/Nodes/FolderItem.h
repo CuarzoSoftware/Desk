@@ -5,6 +5,8 @@
 #include <Core/Desk.h>
 #include <Nodes/ItemLabel.h>
 #include <Nodes/IconView.h>
+#include <Nodes/ItemImage.h>
+#include <Core/ViewOptions.h>
 #include <CZ/AK/Nodes/AKContainer.h>
 #include <CZ/AK/Nodes/AKImageFrame.h>
 #include <CZ/AK/Nodes/AKRoundSolidColor.h>
@@ -20,11 +22,11 @@
 class FolderItem final : public AKContainer
 {
 public:
-    FolderItem(const DeskEntry &entry = {}, AKNode *parent = nullptr) noexcept;
-    ~FolderItem() noexcept;
+    FolderItem(const IconViewOptions &options, const DeskEntry &entry = {}, AKNode *parent = nullptr) noexcept;
 
-    /// Size of its cell in the window's grid (every item has it).
-    static SkSize CellSize() noexcept;
+    /// How it's shown (its cell is as large as IconViewOptions::gridCell()).
+    void setOptions(const IconViewOptions &options) noexcept;
+    const IconViewOptions &options() const noexcept { return m_options; }
 
     const std::string &key() const noexcept { return m_entry.key; }
     const DeskEntry &entry() const noexcept { return m_entry; }
@@ -47,9 +49,6 @@ public:
     /// Whether it's a folder (or a disk): opened in the window itself.
     bool isFolder() const noexcept;
 
-    /// Reloads the thumbnail if it's for @p path.
-    void thumbnailReady(const std::string &path) noexcept;
-
     /// Whether @p pos (surface coordinates) is over its icon or the text of its name.
     bool contains(const SkPoint &pos) const noexcept;
 
@@ -60,14 +59,14 @@ public:
     IconView icon { &iconBox, Assets::WindowShadow };
     ItemLabel label { this, ItemLabel::Style::Window };
 
-protected:
-
 private:
+    void applyOptions() noexcept;
     void updateImage() noexcept;
+    void updateInfo() noexcept;
     void updateSelectionColor() noexcept;
-    void cancelThumbnail() noexcept;
+    IconViewOptions m_options;
     DeskEntry m_entry;
-    std::filesystem::path m_waitingThumbnail; // Requested, not ready yet (see Assets::thumbnail())
+    ItemImage m_image { [this]{ updateImage(); } };
     bool m_selected { false }, m_dropTarget { false };
 };
 

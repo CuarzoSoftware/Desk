@@ -121,7 +121,7 @@ private:
     CZTimer m_pictureResizeTimer;
 
     std::vector<std::unique_ptr<DeskItem>> m_items; // Entry order (auto placement order)
-    Int32 m_iconSize { DESK_ICON_SIZE_DEFAULT };
+    IconOptions m_options;
     SkISize m_cell {};
     Int32 m_marginTop { 0 }, m_marginRight { 0 }; // To the grid cells (see updateGrid())
     Int32 m_cols { 1 }, m_rows { 1 };

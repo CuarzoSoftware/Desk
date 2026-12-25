@@ -76,6 +76,10 @@ public:
      */
     std::shared_ptr<RImage> thumbnail(const std::filesystem::path &path, Int32 maxSize, const std::string &mimeType = {}) noexcept;
 
+    /// The thumbnail of @p path decoded last, of any size (nullptr: none), e.g. shown while a
+    /// larger one is decoded.
+    std::shared_ptr<RImage> cachedThumbnail(const std::filesystem::path &path) const noexcept;
+
     /// A request of thumbnail() not needed anymore (e.g. its cell scrolled out of view and shows
     /// another file). Decoded anyway if others still wait for it.
     void cancelThumbnail(const std::filesystem::path &path) noexcept;

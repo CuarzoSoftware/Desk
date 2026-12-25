@@ -2,6 +2,7 @@
 #define FOLDERLISTHEADER_H
 
 #include <Core/Types.h>
+#include <Core/ViewOptions.h>
 #include <CZ/AK/Nodes/AKDragHandle.h>
 #include <CZ/AK/Nodes/AKSolidColor.h>
 #include <CZ/AK/Nodes/AKContainer.h>
@@ -29,7 +30,7 @@
 class FolderListHeader final : public AKSolidColor
 {
 public:
-    enum class Column { Name, Date, Size, Kind };
+    using Column = DeskSortColumn;
 
     /// @p inset: the list's content padding (the rows start after it).
     FolderListHeader(SkScalar inset, AKNode *parent = nullptr) noexcept;
@@ -60,7 +61,10 @@ public:
     public:
         Divider(FolderListHeader &header, Column column, AKNode *parent) noexcept;
         FolderListHeader &header;
-        const Column column; // The one it resizes (at its left)
+        const Column column; // The one before its title
+
+        /// The one it resizes: the closest one shown at its left.
+        Column resized() const noexcept;
         AKSolidColor line { AKTheme::Separator, this };
     private:
         Int32 m_startWidth { 0 };

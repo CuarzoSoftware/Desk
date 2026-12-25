@@ -17,6 +17,7 @@ FolderListRow::FolderListRow(AKNode *parent) noexcept :
     icon.layout().setWidth(DESK_LIST_ICON_SIZE);
     icon.layout().setHeight(DESK_LIST_ICON_SIZE);
     icon.layout().setFlexShrink(0.f);
+    icon.setSizeMode(AKImageFrame::SizeMode::Contain); // Thumbnails aren't square
 
     // Fixed widths (the header's, see setColumns()), the rest of the row empty; each one clips its text
     for (AKContainer *box : { &nameBox, &dateBox, &sizeBox, &kindBox })
@@ -53,38 +54,75 @@ FolderListRow::FolderListRow(AKNode *parent) noexcept :
 
 void FolderListRow::setColumns(const DeskListColumns &columns) noexcept
 {
+    m_columns = columns;
+
     // Unchanged values don't lay the row out again. The name column includes the icon.
-    nameBox.layout().setWidth(std::max(1, columns.name - DESK_LIST_ICON_SIZE - DESK_LIST_GAP));
+    nameBox.layout().setWidth(std::max(1, columns.name - m_options.iconSize - DESK_LIST_GAP));
     dateBox.layout().setWidth(columns.date);
     sizeBox.layout().setWidth(columns.size);
     kindBox.layout().setWidth(columns.kind);
+    dateBox.setVisible(columns.showDate);
+    sizeBox.setVisible(columns.showSize);
+    kindBox.setVisible(columns.showKind);
+}
+
+void FolderListRow::setOptions(const ListViewOptions &options) noexcept
+{
+    if (options == m_options)
+        return;
+
+    m_options = options;
+    icon.layout().setWidth(options.iconSize);
+    icon.layout().setHeight(options.iconSize);
+
+    for (AKText *text : { &name, &date, &size, &kind })
+        text->setFontSize(options.textSize);
+
+    setColumns(m_columns);
+
+    if (m_entry.path.empty())
+        return;
+
+    updateTexts();
+    updateImage();
+}
+
+void FolderListRow::updateTexts() noexcept
+{
+    name.setText(m_entry.name);
+    date.setText(Desk::FormatDate(m_entry.modified, m_options.relativeDates));
+    const bool folder { m_entry.kind == DeskEntry::Kind::Volume || m_entry.mimeType == "inode/directory" };
+    size.setText(folder && !m_entry.sized ? "--" : Desk::FormatBytes(m_entry.size));
+
+    // Capitalized, like Finder's (descriptions may start in lowercase, e.g. in Spanish)
+    std::string kindName { m_entry.kindName.empty() ? (folder ? "Folder" : "Document") : m_entry.kindName };
+
+    if (!kindName.empty() && kindName.front() >= 'a' && kindName.front() <= 'z')
+        kindName.front() = char(kindName.front() - 'a' + 'A');
+
+    kind.setText(kindName);
+}
+
+void FolderListRow::updateImage() noexcept
+{
+    auto image { m_image.get(m_entry, m_options.iconSize, m_options.preview) };
+
+    if (image && m_image.isThumbnail())
+        icon.setImage(image);
+    else if (image) // The themed icon at the exact size it's drawn at (through the AssetBroker, see Assets)
+        icon.setImageProvider(ABCore::SizedProvider(image));
+    else
+        icon.setImage(nullptr);
 }
 
 void FolderListRow::setEntry(const DeskEntry &entry) noexcept
 {
     const bool imageChanged { entry.path != m_entry.path || entry.mimeType != m_entry.mimeType || entry.launcher != m_entry.launcher };
     m_entry = entry;
+    updateTexts();
 
-    name.setText(entry.name);
-    date.setText(Desk::FormatDate(entry.modified));
-    const bool folder { entry.kind == DeskEntry::Kind::Volume || entry.mimeType == "inode/directory" };
-    size.setText(folder ? "--" : Desk::FormatBytes(entry.size));
-    // Capitalized, like Finder's (descriptions may start in lowercase, e.g. in Spanish)
-    std::string kindName { entry.kindName.empty() ? (folder ? "Folder" : "Document") : entry.kindName };
-
-    if (!kindName.empty() && kindName.front() >= 'a' && kindName.front() <= 'z')
-        kindName.front() = char(kindName.front() - 'a' + 'A');
-
-    kind.setText(kindName);
-
-    if (!imageChanged)
-        return;
-
-    // The themed icon at the exact size it's drawn at (through the AssetBroker, see Assets)
-    if (auto image { GetDesk()->assets.icon(entry) })
-        icon.setImageProvider(ABCore::SizedProvider(image));
-    else
-        icon.setImage(nullptr);
+    if (imageChanged)
+        updateImage();
 }
 
 bool FolderListRow::nameContains(const SkPoint &pos) const noexcept

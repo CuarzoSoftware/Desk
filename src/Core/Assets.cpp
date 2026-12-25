@@ -128,8 +128,8 @@ std::shared_ptr<RImage> Assets::openFolderIcon() noexcept
 const ABShadow Assets::DesktopShadow { 0, DESK_ICON_SHADOW_RADIUS / DESK_ICON_SIZE_DEFAULT,
     0.f, DESK_ICON_SHADOW_OFFSET_Y / float(DESK_ICON_SIZE_DEFAULT), DESK_ICON_SHADOW_COLOR };
 
-const ABShadow Assets::WindowShadow { 0, DESK_WINDOW_ICON_SHADOW_RADIUS / DESK_WINDOW_ICON_SIZE,
-    0.f, DESK_WINDOW_ICON_SHADOW_OFFSET_Y / DESK_WINDOW_ICON_SIZE, DESK_WINDOW_ICON_SHADOW_COLOR };
+const ABShadow Assets::WindowShadow { 0, DESK_WINDOW_ICON_SHADOW_RADIUS / DESK_ICON_SIZE_DEFAULT,
+    0.f, DESK_WINDOW_ICON_SHADOW_OFFSET_Y / DESK_ICON_SIZE_DEFAULT, DESK_WINDOW_ICON_SHADOW_COLOR };
 
 std::shared_ptr<RImage> Assets::shadowedIcon(const std::shared_ptr<RImage> &icon, Int32 pixels, const ABShadow &shadow) noexcept
 {
@@ -189,6 +189,12 @@ std::shared_ptr<RImage> Assets::thumbnail(const fs::path &path, Int32 maxSize, c
         m_thumbnailTimer->start(0);
 
     return {};
+}
+
+std::shared_ptr<RImage> Assets::cachedThumbnail(const fs::path &path) const noexcept
+{
+    const auto it { m_thumbnails.find(path.string()) };
+    return it == m_thumbnails.end() ? nullptr : it->second.image;
 }
 
 void Assets::cancelThumbnail(const fs::path &path) noexcept

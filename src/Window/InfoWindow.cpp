@@ -223,6 +223,11 @@ InfoWindow::InfoWindow(const DeskEntry &entry) noexcept : m_entry(entry)
         updateImages();
     });
 
+    GetDesk()->assets.onIconReady.subscribe(this, [this]{
+        if (m_waitingIcon)
+            updateImages();
+    });
+
     m_sizeTimer.setCallback([this](CZTimer*){ showSize(); });
 
     updateColors();
@@ -480,13 +485,14 @@ void InfoWindow::updateImages() noexcept
     }
 
     const auto themed { assets.icon(m_entry) };
-    icon.setImage(thumbnail ? thumbnail : themed);
+    m_waitingIcon = !themed;
+    icon.setImage(thumbnail ? thumbnail : themed, true);
 
     if (thumbnail)
         previewImage.setImage(thumbnail);
     else if (themed)
         // Rendered for the size it's drawn at
-        previewImage.setImageProvider(ABCore::SizedProvider(themed));
+        previewImage.setAsyncImageProvider(ABCore::AsyncSizedProvider(themed), true);
     else
         previewImage.setImage(nullptr);
 

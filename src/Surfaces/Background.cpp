@@ -124,17 +124,34 @@ void Background::applyBackground() noexcept
     // can skip everything behind it), with or without a picture.
     setColor(CZAdaptiveColor(s.color | 0xFF000000));
 
-    std::shared_ptr<RImage> image;
+    m_pictureRequest.reset();
 
-    if (s.showsPicture())
+    if (!s.showsPicture() || m_size.isEmpty())
+        return showPicture(nullptr, s.fit);
+
+    const Int32 scale { screen() ? std::max(1, screen()->props().scale) : 1 };
+    const SkISize pixels { m_size.width() * scale, m_size.height() * scale };
+    const auto path { s.pictureFor(desk->marco->colorScheme()) };
+
+    // The session starts with it, instead of with the color for a moment (there's nothing to block yet)
+    if (static bool first { true }; first)
     {
-        const Int32 scale { screen() ? std::max(1, screen()->props().scale) : 1 };
-        image = desk->assets.picture(s.pictureFor(desk->marco->colorScheme()), { m_size.width() * scale, m_size.height() * scale }, s.fit);
+        first = false;
+        return showPicture(desk->assets.pictureNow(path, pixels, s.fit), s.fit);
     }
 
-    picture.setImage(image);
+    // Loaded in the background: the current one stays meanwhile
+    m_pictureRequest = desk->assets.picture(path, pixels, s.fit, [this, fit = s.fit](std::shared_ptr<RImage> image, ABError){ showPicture(std::move(image), fit); });
+
+    if (!m_pictureRequest || m_pictureRequest->image() || !m_pictureRequest->pending())
+        showPicture(m_pictureRequest ? m_pictureRequest->image() : nullptr, s.fit);
+}
+
+void Background::showPicture(std::shared_ptr<RImage> image, Settings::Fit fit) noexcept
+{
     picture.setVisible(image != nullptr);
-    picture.setSizeMode(s.fit);
+    picture.setImage(std::move(image));
+    picture.setSizeMode(fit);
 }
 
 void Background::suggestedSizeChanged()

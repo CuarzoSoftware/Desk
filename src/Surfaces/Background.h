@@ -119,6 +119,8 @@ private:
     // Frequent size changes: the picture isn't decoded again until they stop (see suggestedSizeChanged())
     UInt32 m_lastResizeMs { 0 };
     CZTimer m_pictureResizeTimer;
+    void showPicture(std::shared_ptr<RImage> image, Settings::Fit fit) noexcept;
+    std::shared_ptr<ABRequest> m_pictureRequest; // Being loaded
 
     std::vector<std::unique_ptr<DeskItem>> m_items; // Entry order (auto placement order)
     IconOptions m_options;

@@ -12,6 +12,11 @@ ItemImage::ItemImage(std::function<void()> onReady) noexcept : m_onReady(std::mo
         if (m_path == path)
             m_onReady();
     });
+
+    GetDesk()->assets.onIconReady.subscribe(this, [this]{
+        if (m_waitingIcon)
+            m_onReady();
+    });
 }
 
 ItemImage::~ItemImage() noexcept
@@ -28,17 +33,25 @@ void ItemImage::cancel() noexcept
     m_waiting.clear();
 }
 
+std::shared_ptr<RImage> ItemImage::icon(const DeskEntry &entry) noexcept
+{
+    auto image { GetDesk()->assets.icon(entry) };
+    m_waitingIcon = !image;
+    return image;
+}
+
 std::shared_ptr<RImage> ItemImage::get(const DeskEntry &entry, Int32 size, bool preview) noexcept
 {
     auto &assets { GetDesk()->assets };
     m_isThumbnail = false;
+    m_waitingIcon = false;
 
     // The themed icon, drawn (through the AssetBroker) at the exact size it's shown at
     if (!preview || entry.kind != DeskEntry::Kind::File || entry.launcher || !Assets::HasPreview(entry.mimeType))
     {
         cancel();
         m_path.clear();
-        return assets.icon(entry);
+        return icon(entry);
     }
 
     m_path = entry.path;
@@ -72,5 +85,5 @@ std::shared_ptr<RImage> ItemImage::get(const DeskEntry &entry, Int32 size, bool 
         return smaller;
     }
 
-    return assets.icon(entry);
+    return icon(entry);
 }

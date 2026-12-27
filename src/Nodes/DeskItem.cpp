@@ -25,11 +25,18 @@ DeskItem::DeskItem(const DeskEntry &entry, const IconOptions &options, AKNode *p
         if (m_options.itemInfo && path == m_entry.path)
             updateInfo();
     });
+
+    // Loaded in the background
+    GetDesk()->assets.onIconReady.subscribe(this, [this]{
+        if (m_waitingIcon)
+            updateImage();
+    });
 }
 
 void DeskItem::setEntry(const DeskEntry &entry) noexcept
 {
-    const bool imageChanged { entry.mimeType != m_entry.mimeType || entry.launcher != m_entry.launcher };
+    const bool imageChanged { entry.mimeType != m_entry.mimeType || entry.launcher != m_entry.launcher ||
+        entry.modified != m_entry.modified }; // Its thumbnail
     m_entry = entry;
     label.setText(entry.name);
     updateInfo();
@@ -110,14 +117,19 @@ void DeskItem::setDropTarget(bool target) noexcept
 void DeskItem::updateImage() noexcept
 {
     auto &assets { GetDesk()->assets };
+    m_waitingIcon = false;
 
     // A folder about to receive a drop opens, like in Finder.
     if (m_dropTarget && m_entry.kind == DeskEntry::Kind::File)
+    {
         if (auto open { assets.openFolderIcon() })
         {
-            icon.setImage(open);
+            icon.setImage(open, true);
             return;
         }
+
+        m_waitingIcon = true;
+    }
 
     if (m_options.preview && m_entry.kind == DeskEntry::Kind::File && !m_entry.launcher && Assets::HasPreview(m_entry.mimeType))
     {
@@ -129,12 +141,17 @@ void DeskItem::updateImage() noexcept
 
         if (thumb)
         {
-            icon.setImage(thumb);
+            icon.setImage(thumb, true);
             return;
         }
     }
 
-    icon.setImage(assets.icon(m_entry));
+    const auto image { assets.icon(m_entry) };
+    m_waitingIcon |= !image;
+
+    // Meanwhile it keeps the one it had, if any
+    if (image || !icon.image())
+        icon.setImage(image, true);
 }
 
 void DeskItem::thumbnailReady(const std::string &path) noexcept

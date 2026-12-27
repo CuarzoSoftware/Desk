@@ -71,6 +71,7 @@ private:
     IconOptions m_options;
     bool m_selected { false };
     bool m_dropTarget { false };
+    bool m_waitingIcon { false }; // See Assets::onIconReady
 };
 
 #endif // DESKITEM_H

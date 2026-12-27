@@ -1,6 +1,5 @@
 #include <Window/FilePicker.h>
 #include <Core/Log.h>
-#include <CZ/AssetBroker/ABCore.h>
 #include <tuple>
 #include <CZ/AK/AKTheme.h>
 #include <CZ/Core/CZKeymap.h>
@@ -385,13 +384,10 @@ void FilePicker::updatePathPopUp() noexcept
     pathPopUp.setItems(names, 0);
 
     // Their icons (the button shows the folder's, the menu all of them), like macOS's
-    std::vector<AKImageFrame::ImageProvider> icons;
+    std::vector<AKImageFrame::AsyncImageProvider> icons;
 
     for (const fs::path &d : m_pathDirs)
-        if (auto image { GetDesk()->assets.themedIcon(FolderIconNames(d)) })
-            icons.emplace_back(ABCore::SizedProvider(image));
-        else
-            icons.emplace_back();
+        icons.emplace_back(GetDesk()->assets.iconProvider(FolderIconNames(d)));
 
     pathPopUp.setItemIcons(std::move(icons));
 }

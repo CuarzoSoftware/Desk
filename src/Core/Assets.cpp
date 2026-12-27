@@ -2,36 +2,25 @@
 #include <Core/Desk.h>
 #include <Core/Log.h>
 #include <Core/Thumbnails.h>
-#include <CZ/AK/AKPicture.h>
-#include <CZ/Ream/RCore.h>
-#include <CZ/Ream/RDevice.h>
+#include <CZ/Core/CZWorker.h>
 #include <CZ/Ream/RImage.h>
-#include <CZ/Marco/MScreen.h>
-#include <CZ/skia/effects/SkImageFilters.h>
-#include <CZ/Ream/RPass.h>
-#include <CZ/Ream/RSurface.h>
 #include <CZ/XDG/XDGKit.h>
-#include <CZ/AssetBroker/ABCore.h>
 #include <CZ/XDG/XDGDesktopEntry.h>
 #include <CZ/XDG/XDGMimeDatabase.h>
-#include <CZ/skia/codec/SkCodec.h>
-#include <CZ/skia/codec/SkEncodedOrigin.h>
-#include <CZ/skia/core/SkBitmap.h>
-#include <CZ/skia/core/SkCanvas.h>
-#include <CZ/skia/core/SkData.h>
-#include <CZ/skia/core/SkImage.h>
-#include <CZ/skia/core/SkPixelRef.h>
-#include <CZ/skia/core/SkSamplingOptions.h>
-#include <drm_fourcc.h>
 #include <algorithm>
-#include <cmath>
-#include <unordered_set>
+#include <optional>
 
 namespace fs = std::filesystem;
 
+Assets::Assets() noexcept = default;
+Assets::~Assets() noexcept = default;
+
 void Assets::init() noexcept
 {
-    m_thumbnailTimer = std::make_unique<CZTimer>([this](CZTimer *){ processThumbnailQueue(); });
+    CZWorker::Options options {};
+    options.name = "cz-thumbnails";
+    options.order = CZWorker::Order::NewestFirst;
+    m_worker = std::make_unique<CZWorker>(std::move(options));
 
     // Icons: through the cz-asset-broker service if it's running (shared with other apps as
     // DMA-bufs, looked up and rasterized once), otherwise loaded here. Local lookups reuse Desk's
@@ -44,16 +33,7 @@ void Assets::init() noexcept
         Log(CZInfo, CZLN, "Icons from {}", m_ab->remote() ? "the asset broker service" : "this process");
     }
     else
-        Log(CZError, CZLN, "Failed to create the ABCore: icons won't load");
-
-    auto ream { RCore::Get() };
-    const auto &formats { ream->mainDevice()->textureFormats().formats() };
-    auto fmt { formats.find(DRM_FORMAT_ABGR8888) };
-
-    if (fmt != formats.end())
-        m_format = *fmt;
-    else
-        Log(CZError, CZLN, "ABGR8888 isn't a texture format of the main device: pictures won't load");
+        Log(CZError, CZLN, "Failed to create the ABCore: icons and pictures won't load");
 }
 
 /* ------------------------------------------ Icons ------------------------------------------ */
@@ -75,12 +55,36 @@ std::shared_ptr<RImage> Assets::themedIcon(const std::vector<std::string> &names
         cacheKey.append(name).push_back('\n');
 
     if (auto it { m_icons.find(cacheKey) }; it != m_icons.end())
-        return it->second;
+        return it->second.image;
+
+    if (!m_ab)
+        return {};
 
     // One lookup with fallbacks (cached, including misses)
-    auto image { m_ab ? m_ab->icon(iconKey(names)) : nullptr };
-    m_icons[cacheKey] = image;
-    return image;
+    auto ready = [this, cacheKey](std::shared_ptr<RImage> image, ABError)
+    {
+        if (!image)
+            Log(CZWarning, CZLN, "No icon found: {}", cacheKey.substr(0, cacheKey.find('\n')));
+
+        Icon &icon { m_icons[cacheKey] };
+        icon.image = std::move(image);
+        icon.request.reset();
+        onIconReady.notify();
+    };
+
+    Icon &icon { m_icons[cacheKey] };
+    icon.request = m_ab->iconAsync(iconKey(names), { DESK_ICON_LOAD_SIZE, DESK_ICON_LOAD_SIZE }, std::move(ready));
+    icon.image = icon.request->image();
+
+    if (!icon.request->pending())
+        icon.request.reset();
+
+    return icon.image;
+}
+
+ABCore::AsyncImageProvider Assets::iconProvider(std::vector<std::string> names) const noexcept
+{
+    return ABCore::AsyncIconProvider(iconKey(std::move(names)));
 }
 
 std::shared_ptr<RImage> Assets::icon(const DeskEntry &entry) noexcept
@@ -109,12 +113,7 @@ std::shared_ptr<RImage> Assets::icon(const DeskEntry &entry) noexcept
     const auto mimeIcons { GetDesk()->xdgkit->mimeDatabase().iconNames(entry.mimeType) };
     names.insert(names.end(), mimeIcons.begin(), mimeIcons.end());
 
-    auto image { themedIcon(names) };
-
-    if (!image)
-        Log(CZWarning, CZLN, "No icon found for {} ({})", entry.name, entry.mimeType);
-
-    return image;
+    return themedIcon(names);
 }
 
 std::shared_ptr<RImage> Assets::openFolderIcon() noexcept
@@ -131,17 +130,37 @@ const ABShadow Assets::DesktopShadow { 0, DESK_ICON_SHADOW_RADIUS / DESK_ICON_SI
 const ABShadow Assets::WindowShadow { 0, DESK_WINDOW_ICON_SHADOW_RADIUS / DESK_ICON_SIZE_DEFAULT,
     0.f, DESK_WINDOW_ICON_SHADOW_OFFSET_Y / DESK_ICON_SIZE_DEFAULT, DESK_WINDOW_ICON_SHADOW_COLOR };
 
-std::shared_ptr<RImage> Assets::shadowedIcon(const std::shared_ptr<RImage> &icon, Int32 pixels, const ABShadow &shadow) noexcept
+// The image covers the icon plus the shadow's room on each side (whole pixels: the icon stays on the
+// pixel grid when drawn 1:1)
+static ABShadow Padded(const ABShadow &shadow, Int32 pixels) noexcept
+{
+    ABShadow padded { shadow };
+    padded.padding = ABShadow::PaddingFor(pixels, Assets::ShadowMargin(shadow));
+    return padded;
+}
+
+std::shared_ptr<ABRequest> Assets::shadowedIcon(const std::shared_ptr<RImage> &icon, Int32 pixels, const ABShadow &shadow, ABRequest::Callback callback) noexcept
+{
+    if (!icon || !m_ab)
+        return {};
+
+    pixels = std::max(pixels, 8);
+    return m_ab->shadowedAsync(icon, pixels, Padded(shadow, pixels), std::move(callback));
+}
+
+std::shared_ptr<RImage> Assets::shadowedIconNow(const std::shared_ptr<RImage> &icon, Int32 pixels, const ABShadow &shadow) noexcept
 {
     if (!icon || !m_ab)
         return icon;
 
-    // The image covers the icon plus the shadow's room on each side (whole pixels: the icon stays
-    // on the pixel grid when drawn 1:1)
     pixels = std::max(pixels, 8);
-    ABShadow padded { shadow };
-    padded.padding = ABShadow::PaddingFor(pixels, ShadowMargin(shadow));
-    return m_ab->shadowed(icon, pixels, padded);
+    const ABShadow padded { Padded(shadow, pixels) };
+
+    // Usually the one already on screen. Otherwise the request is dropped: not waited for
+    if (const auto request { m_ab->shadowedAsync(icon, pixels, padded, {}) }; request->image())
+        return request->image();
+
+    return m_ab->drawShadowed(icon, pixels, padded);
 }
 
 bool Assets::HasThumbnail(const std::string &mimeType) noexcept
@@ -159,36 +178,38 @@ bool Assets::HasPreview(const std::string &mimeType) noexcept
     return HasThumbnail(mimeType) || (mimeType.starts_with("video/") && Thumbnails::CanMake(mimeType));
 }
 
-std::shared_ptr<RImage> Assets::decode(const fs::path &path, const std::function<SkISize(SkISize)> &sizeFor) noexcept
+/* --------------------------------------- Thumbnails ---------------------------------------- */
+
+static bool IsVideo(const std::string &mimeType) noexcept
 {
-    return AKPicture::MakeImage(AKPicture::DecodeFile(path, sizeFor));
+    return !mimeType.empty() && !Assets::HasThumbnail(mimeType);
 }
 
 std::shared_ptr<RImage> Assets::thumbnail(const fs::path &path, Int32 maxSize, const std::string &mimeType) noexcept
 {
+    const std::string key { path.string() };
     std::error_code ec;
     const auto mtime { fs::last_write_time(path, ec) };
-
-    if (auto it { m_thumbnails.find(path.string()) }; it != m_thumbnails.end() && it->second.mtime == mtime && it->second.maxSize >= maxSize)
-        return it->second.image;
-
-    // Requested again: it moves to the back (decoded first), one more waiting for it
-    const auto it { std::find_if(m_thumbnailQueue.begin(), m_thumbnailQueue.end(), [&](const auto &q){ return q.path == path; }) };
-    ThumbnailRequest request { path, maxSize, 1, mimeType };
-
-    if (it != m_thumbnailQueue.end())
+    const auto ready = [&]() -> const Thumbnail*
     {
-        request.maxSize = std::max(maxSize, it->maxSize);
-        request.waiting = it->waiting + 1;
-        m_thumbnailQueue.erase(it);
-    }
+        const auto it { m_thumbnails.find(key) };
+        return it != m_thumbnails.end() && it->second.mtime == mtime && it->second.maxSize >= maxSize ? &it->second : nullptr;
+    };
 
-    m_thumbnailQueue.emplace_back(std::move(request));
+    if (const auto *thumbnail { ready() })
+        return thumbnail->image;
 
-    if (m_thumbnailTimer)
-        m_thumbnailTimer->start(0);
+    // Requested again: one more waiting for it, at the largest size
+    ThumbnailRequest &request { m_requests[key] };
+    request.waiting++;
+    request.maxSize = std::max(request.maxSize, maxSize);
+    request.mimeType = mimeType;
+    request.mtime = mtime;
+    requestThumbnail(key);
 
-    return {};
+    // The AssetBroker had it
+    const auto *thumbnail { ready() };
+    return thumbnail ? thumbnail->image : nullptr;
 }
 
 std::shared_ptr<RImage> Assets::cachedThumbnail(const fs::path &path) const noexcept
@@ -199,112 +220,143 @@ std::shared_ptr<RImage> Assets::cachedThumbnail(const fs::path &path) const noex
 
 void Assets::cancelThumbnail(const fs::path &path) noexcept
 {
-    const auto it { std::find_if(m_thumbnailQueue.begin(), m_thumbnailQueue.end(), [&](const auto &q){ return q.path == path; }) };
+    const auto it { m_requests.find(path.string()) };
 
-    if (it != m_thumbnailQueue.end() && --it->waiting == 0)
-        m_thumbnailQueue.erase(it);
+    if (it == m_requests.end() || --it->second.waiting > 0)
+        return;
+
+    if (it->second.lookup)
+        m_worker->cancel(it->second.lookup);
+
+    std::erase(m_videos, it->first);
+    m_requests.erase(it); // Cancels its decoding
 }
 
-static std::function<SkISize(SkISize)> Fit(Int32 maxSize) noexcept
+void Assets::requestThumbnail(const std::string &path) noexcept
 {
-    return [maxSize](SkISize src) {
-        const float s { std::min(1.f, float(maxSize) / float(std::max(src.width(), src.height()))) };
-        return SkISize::Make(std::max(1, Int32(std::lround(src.width() * s))), std::max(1, Int32(std::lround(src.height() * s))));
-    };
+    if (IsVideo(m_requests[path].mimeType))
+        lookUpVideo(path);
+    else
+        decodeThumbnail(path, path);
 }
+
+void Assets::decodeThumbnail(const std::string &path, const fs::path &file) noexcept
+{
+    if (!m_ab)
+        return thumbnailDone(path, nullptr);
+
+    // Asked for again it goes first (the previous request is dropped once this one shares its work)
+    ThumbnailRequest &request { m_requests[path] };
+    auto decoding { m_ab->thumbnailAsync(file, request.maxSize, [this, path](std::shared_ptr<RImage> image, ABError){ thumbnailDone(path, std::move(image)); }) };
+    request.decoding = decoding;
+
+    if (!decoding->image())
+        return;
+
+    // Cached. If the file is newer than it, the callback is called later
+    Thumbnail &thumbnail { m_thumbnails[path] };
+    thumbnail = { decoding->image(), request.mtime, request.maxSize, decoding->pending() ? decoding : nullptr };
+    m_requests.erase(path);
+}
+
+void Assets::thumbnailDone(const std::string &path, std::shared_ptr<RImage> image) noexcept
+{
+    Thumbnail &thumbnail { m_thumbnails[path] };
+    std::error_code ec;
+
+    if (const auto it { m_requests.find(path) }; it != m_requests.end())
+    {
+        thumbnail.mtime = it->second.mtime;
+        thumbnail.maxSize = it->second.maxSize;
+        m_requests.erase(it);
+    }
+    else // Newer than the cached one
+        thumbnail.mtime = fs::last_write_time(path, ec);
+
+    // Failed ones are kept (as nullptr) so the item shows its icon and doesn't retry
+    thumbnail.image = std::move(image);
+    thumbnail.check.reset();
+    onThumbnailReady.notify(path);
+}
+
+/* ----------------------------------------- Videos ------------------------------------------ */
 
 // Thumbnailers running at once (each decodes a video: they're heavy)
 static constexpr int MaxThumbnailers { 2 };
 
-void Assets::processThumbnailQueue() noexcept
+void Assets::lookUpVideo(const std::string &path) noexcept
 {
-    if (m_thumbnailQueue.empty())
+    ThumbnailRequest &request { m_requests[path] };
+
+    // Shown once made (see videoMade())
+    if (request.decoding || m_making.contains(path))
         return;
 
-    // The latest request first (what's in view now): a video that has to wait for a thumbnailer
-    // lets older ones go first
-    auto it { m_thumbnailQueue.end() };
+    if (request.lookup)
+        m_worker->cancel(request.lookup);
 
-    for (auto q { m_thumbnailQueue.rbegin() }; q != m_thumbnailQueue.rend(); q++)
+    std::erase(m_videos, path);
+
+    request.lookup = m_worker->run([this, path, maxSize = request.maxSize]() -> CZWorker::Completion
     {
-        const bool made { !q->mimeType.empty() && !HasThumbnail(q->mimeType) };
+        // Another thread ("this" is only for the completion)
+        auto cached { Thumbnails::Cached(path, maxSize) };
 
-        if (made && m_making.contains(q->path.string()))
-            continue; // Shown once made (see thumbnailMade())
-
-        if (made && Thumbnails::Running() >= MaxThumbnailers && !Thumbnails::Cached(q->path, q->maxSize))
-            continue;
-
-        it = std::prev(q.base());
-        break;
-    }
-
-    // Waiting for thumbnailers (processed again once one is done)
-    if (it == m_thumbnailQueue.end())
-        return;
-
-    const fs::path path { it->path };
-    const Int32 maxSize { it->maxSize };
-    const std::string mimeType { it->mimeType };
-    m_thumbnailQueue.erase(it);
-
-    std::error_code ec;
-    Thumbnail &thumb { m_thumbnails[path.string()] };
-    thumb.mtime = fs::last_write_time(path, ec);
-    thumb.maxSize = maxSize;
-    thumb.image.reset();
-
-    if (!mimeType.empty() && !HasThumbnail(mimeType))
-    {
-        // The shared cache's, else its thumbnailer makes it
-        if (const auto cached { Thumbnails::Cached(path, maxSize) })
-            thumb.image = decode(*cached, Fit(maxSize));
-        else if (Thumbnails::Make(path, mimeType, maxSize, [this, path, maxSize](const fs::path &made){ thumbnailMade(path, maxSize, made); }))
+        return [this, path, maxSize, cached = std::move(cached)]
         {
-            m_making[path.string()] = maxSize;
-            m_thumbnails.erase(path.string()); // Not known until made
+            const auto it { m_requests.find(path) };
 
-            if (!m_thumbnailQueue.empty())
-                m_thumbnailTimer->start(0);
+            // Cancelled, or being looked up again (bigger)
+            if (it == m_requests.end() || !it->second.lookup || it->second.maxSize != maxSize)
+                return;
 
-            return;
-        }
-    }
-    else
-    {
-        const auto bytes { fs::file_size(path, ec) };
+            it->second.lookup = 0;
 
-        if (!ec && bytes <= UInt64(DESK_THUMBNAIL_MAX_MB) * 1024 * 1024)
-            thumb.image = decode(path, Fit(maxSize));
-    }
+            if (cached)
+                return decodeThumbnail(path, *cached);
 
-    thumb.failed = !thumb.image;
-
-    // Failed ones are kept (as nullptr) so the item shows its icon and doesn't retry.
-    onThumbnailReady.notify(path);
-
-    if (!m_thumbnailQueue.empty())
-        m_thumbnailTimer->start(0);
+            m_videos.emplace_back(path);
+            makeVideos();
+        };
+    });
 }
 
-void Assets::thumbnailMade(const fs::path &path, Int32 maxSize, const fs::path &made) noexcept
+void Assets::makeVideos() noexcept
 {
-    m_making.erase(path.string());
+    while (!m_videos.empty() && Thumbnails::Running() < MaxThumbnailers)
+    {
+        const std::string path { std::move(m_videos.back()) };
+        m_videos.pop_back();
+        const auto it { m_requests.find(path) };
 
-    std::error_code ec;
-    Thumbnail &thumb { m_thumbnails[path.string()] };
-    thumb.mtime = fs::last_write_time(path, ec);
-    thumb.maxSize = maxSize;
-    thumb.image = made.empty() ? nullptr : decode(made, Fit(maxSize));
-    thumb.failed = !thumb.image; // Kept: the item shows its icon and doesn't retry
+        if (it == m_requests.end())
+            continue;
 
-    // Asked for again while it was being made (unless bigger)
-    std::erase_if(m_thumbnailQueue, [&](const auto &q){ return q.path == path && q.maxSize <= maxSize; });
-    onThumbnailReady.notify(path);
+        const Int32 maxSize { it->second.maxSize };
 
-    // Videos waiting for a thumbnailer
-    if (!m_thumbnailQueue.empty() && m_thumbnailTimer)
-        m_thumbnailTimer->start(0);
+        if (Thumbnails::Make(path, it->second.mimeType, maxSize, [this, path, maxSize](const fs::path &made){ videoMade(path, maxSize, made); }))
+            m_making.insert(path);
+        else
+            thumbnailDone(path, nullptr);
+    }
+}
+
+void Assets::videoMade(const std::string &path, Int32 maxSize, const fs::path &made) noexcept
+{
+    m_making.erase(path);
+
+    // Unless nobody waits for it anymore (it's in the shared cache for the next time)
+    if (const auto it { m_requests.find(path) }; it != m_requests.end())
+    {
+        if (made.empty())
+            thumbnailDone(path, nullptr);
+        else if (it->second.maxSize > maxSize)
+            lookUpVideo(path); // Asked for bigger meanwhile
+        else
+            decodeThumbnail(path, made);
+    }
+
+    makeVideos();
 }
 
 void Assets::pruneThumbnails() noexcept
@@ -316,33 +368,22 @@ void Assets::pruneThumbnails() noexcept
     });
 }
 
-std::shared_ptr<RImage> Assets::picture(const fs::path &path, SkISize screen, Settings::Fit fit) noexcept
+/* ----------------------------------- Background pictures ----------------------------------- */
+
+// The same images the lock screen and Launchpad show on a screen of that size (AssetBroker)
+
+std::shared_ptr<ABRequest> Assets::picture(const fs::path &path, SkISize screen, Settings::Fit fit, ABRequest::Callback callback) noexcept
 {
-    if (path.empty() || screen.isEmpty())
+    if (path.empty() || screen.isEmpty() || !m_ab)
         return {};
 
-    std::error_code ec;
-    const auto mtime { fs::last_write_time(path, ec) };
-    const std::string key { path.string() + "|" + std::to_string(screen.width()) + "x" + std::to_string(screen.height()) +
-        "|" + std::to_string(int(fit)) + "|" + std::to_string(mtime.time_since_epoch().count()) };
+    return m_ab->pictureAsync(path, screen, fit, std::move(callback));
+}
 
-    for (const auto &p : m_pictures)
-        if (p.key == key)
-            return p.image;
+std::shared_ptr<RImage> Assets::pictureNow(const fs::path &path, SkISize screen, Settings::Fit fit) noexcept
+{
+    if (path.empty() || screen.isEmpty() || !m_ab)
+        return {};
 
-    // The same image the lock screen and Launchpad show on a screen of that size (AssetBroker)
-    std::shared_ptr<RImage> image;
-
-    if (auto ab { ABCore::GetOrMake() })
-        image = ab->picture(path, screen, fit);
-
-    if (!image)
-        image = AKPicture::Load(path, screen, fit);
-
-    m_pictures.push_back({ key, image });
-
-    if (m_pictures.size() > 4)
-        m_pictures.erase(m_pictures.begin());
-
-    return image;
+    return m_ab->picture(path, screen, fit);
 }

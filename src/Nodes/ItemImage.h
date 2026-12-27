@@ -17,11 +17,12 @@
 class ItemImage final : public CZ::CZObject
 {
 public:
-    /// @p onReady: the thumbnail is ready, get() returns it.
+    /// @p onReady: the thumbnail or icon is ready, get() returns it.
     ItemImage(std::function<void()> onReady) noexcept;
     ~ItemImage() noexcept;
 
-    /// The image of @p entry, @p size points wide. A thumbnail not decoded yet: its icon meanwhile.
+    /// The image of @p entry, @p size points wide. A thumbnail not decoded yet: its icon meanwhile
+    /// (nullptr while that one is being loaded too).
     std::shared_ptr<CZ::RImage> get(const DeskEntry &entry, Int32 size, bool preview) noexcept;
 
     /// Whether the last one returned is a thumbnail.
@@ -29,10 +30,12 @@ public:
 
 private:
     void cancel() noexcept;
+    std::shared_ptr<CZ::RImage> icon(const DeskEntry &entry) noexcept;
     std::function<void()> m_onReady;
     std::filesystem::path m_path;    // The file shown, if it has a thumbnail
     std::filesystem::path m_waiting; // Requested, not ready yet
     bool m_isThumbnail { false };
+    bool m_waitingIcon { false };
 };
 
 #endif // ITEMIMAGE_H

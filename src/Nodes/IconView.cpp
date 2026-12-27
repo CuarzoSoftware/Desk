@@ -1,5 +1,6 @@
 #include <Nodes/IconView.h>
 #include <Core/Desk.h>
+#include <utility>
 
 IconView::IconView(AKNode *parent, const ABShadow &shadow) noexcept :
     AKContainer(YGFlexDirectionColumn, false, parent),
@@ -19,7 +20,7 @@ IconView::IconView(AKNode *parent, const ABShadow &shadow) noexcept :
     frame.layout().setHeightPercent(100.f + 2.f * margin);
 }
 
-void IconView::setImage(std::shared_ptr<RImage> image) noexcept
+void IconView::setImage(std::shared_ptr<RImage> image, bool sameItem) noexcept
 {
     if (m_image == image)
         return;
@@ -27,8 +28,29 @@ void IconView::setImage(std::shared_ptr<RImage> image) noexcept
     m_image = image;
 
     // Rendered for the size it's drawn at on each screen (the frame includes the shadow margin).
-    if (image)
-        frame.setImageProvider([this, image](Int32 pixels, Int32){ return GetDesk()->assets.shadowedIcon(image, pixels, m_shadow); });
-    else
+    if (!image)
         frame.setImage(nullptr);
+    else if (m_immediate)
+        frame.setImageProvider([this, image](Int32 pixels, Int32){ return GetDesk()->assets.shadowedIconNow(image, pixels, m_shadow); });
+    else
+        frame.setAsyncImageProvider([this, image](Int32 pixels, Int32, std::function<void(std::shared_ptr<RImage>)> done) -> std::shared_ptr<void>
+        {
+            auto request { GetDesk()->assets.shadowedIcon(image, pixels, m_shadow, [done](std::shared_ptr<RImage> shadowed, ABError){ done(std::move(shadowed)); }) };
+
+            if (!request)
+                done(image);
+            else if (request->image() || !request->pending())
+                done(request->image());
+
+            return request;
+        }, sameItem);
+}
+
+void IconView::setImmediate(bool immediate) noexcept
+{
+    if (m_immediate == immediate)
+        return;
+
+    m_immediate = immediate;
+    setImage(std::exchange(m_image, nullptr), true);
 }

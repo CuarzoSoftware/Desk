@@ -66,6 +66,7 @@ private:
     DeskListColumns m_columns;
     DeskEntry m_entry;
     ItemImage m_image { [this]{ updateImage(); } };
+    std::filesystem::path m_imagePath; // The file its image is of
     bool m_selected { false }, m_dropTarget { false };
 };
 

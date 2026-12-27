@@ -43,7 +43,7 @@ DragGather::DragGather(MDND &dnd, const SkPoint &front, Int32 iconSize, const AB
     {
         auto &flyer { m_flyers.emplace_back(std::make_unique<Flyer>(dnd)) };
         flyer->placeBelow(nullptr);
-        flyer->frame.setImage(assets.shadowedIcon(flight.image, pixels, shadow));
+        flyer->frame.setImage(assets.shadowedIconNow(flight.image, pixels, shadow));
     }
 
     step(0.0);

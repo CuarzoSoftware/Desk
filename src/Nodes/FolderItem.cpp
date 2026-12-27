@@ -89,7 +89,8 @@ void FolderItem::updateInfo() noexcept
 void FolderItem::setEntry(const DeskEntry &entry) noexcept
 {
     // Another file (a cell reused while scrolling) or another type: the image changes
-    const bool imageChanged { entry.path != m_entry.path || entry.mimeType != m_entry.mimeType || entry.launcher != m_entry.launcher };
+    const bool imageChanged { entry.path != m_entry.path || entry.mimeType != m_entry.mimeType || entry.launcher != m_entry.launcher ||
+        entry.modified != m_entry.modified }; // Its thumbnail
     m_entry = entry;
     label.setText(entry.name);
     updateInfo();
@@ -147,7 +148,10 @@ void FolderItem::updateSelectionColor() noexcept
 
 void FolderItem::updateImage() noexcept
 {
-    icon.setImage(m_image.get(m_entry, m_options.iconSize, m_options.preview));
+    // Of another file (a cell reused while scrolling): the previous one's image isn't kept meanwhile
+    const bool sameItem { m_imagePath == m_entry.path };
+    m_imagePath = m_entry.path;
+    icon.setImage(m_image.get(m_entry, m_options.iconSize, m_options.preview), sameItem);
 }
 
 bool FolderItem::contains(const SkPoint &pos) const noexcept

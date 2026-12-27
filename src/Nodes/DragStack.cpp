@@ -57,6 +57,7 @@ void DragStack::setItems(const std::vector<std::shared_ptr<RImage>> &images, UIn
     {
         const Int32 depth { Int32(visible - 1 - i) }; // 0 = front
         auto layer { std::make_unique<Layer>(this) };
+        layer->icon.setImmediate(true); // The drag icon is shown right away
         layer->icon.setImage(i + first < images.size() ? images[i + first] : nullptr);
         layer->box.layout().setPositionType(YGPositionTypeAbsolute);
         layer->box.layout().setPosition(YGEdgeLeft, m_frontOrigin.x() + depth * step);

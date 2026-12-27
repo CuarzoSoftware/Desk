@@ -1066,21 +1066,18 @@ void FolderWindow::applyIcons(const IconViewOptions &options, bool force) noexce
         grid.setSpacing(m_icons.columnGap(), m_icons.rowGap());
 
     // Behind the icons. The window's or a color: opaque rows, faster to draw
-    std::shared_ptr<RImage> picture;
-
-    if (m_icons.background == Background::Picture && !m_icons.picture.empty())
-        picture = GetDesk()->assets.picture(m_icons.picture, DESK_WINDOW_PICTURE_SIZE, Settings::Fit::Cover);
-
     const bool colored { m_icons.background == Background::Color };
-    content.gridPicture.setImage(picture);
-    content.gridPicture.setVisible(picture != nullptr);
     content.gridBackground.setColor(colored ? CZAdaptiveColor(m_icons.color | 0xFF000000) : AKTheme::WindowBackground);
     content.gridBackground.setVisible(!m_listView && m_icons.background != Background::Default);
+    m_pictureRequest.reset();
 
-    if (picture)
-        grid.setRowBackground(std::nullopt);
-    else
-        grid.setRowBackground(colored ? CZAdaptiveColor(m_icons.color | 0xFF000000) : AKTheme::WindowBackground);
+    // Loaded in the background: the current one, if any, stays meanwhile
+    if (m_icons.background == Background::Picture)
+        m_pictureRequest = GetDesk()->assets.picture(m_icons.picture, DESK_WINDOW_PICTURE_SIZE, Settings::Fit::Cover,
+            [this](std::shared_ptr<RImage> image, ABError){ showGridPicture(std::move(image)); });
+
+    if (!m_pictureRequest || m_pictureRequest->image() || !m_pictureRequest->pending())
+        showGridPicture(m_pictureRequest ? m_pictureRequest->image() : nullptr);
 
     content.gridRenameField.setTextOptions(m_icons.textSize, m_icons.labelRight);
     grid.reloadItems();
@@ -1088,6 +1085,19 @@ void FolderWindow::applyIcons(const IconViewOptions &options, bool force) noexce
 
     if (shown && isSelected(*shown))
         grid.scrollToItem(*shown);
+}
+
+void FolderWindow::showGridPicture(std::shared_ptr<RImage> picture) noexcept
+{
+    const bool colored { m_icons.background == IconViewOptions::Background::Color };
+    content.gridPicture.setVisible(picture != nullptr);
+
+    if (picture)
+        content.grid.setRowBackground(std::nullopt);
+    else
+        content.grid.setRowBackground(colored ? CZAdaptiveColor(m_icons.color | 0xFF000000) : AKTheme::WindowBackground);
+
+    content.gridPicture.setImage(std::move(picture));
 }
 
 void FolderWindow::applyList(const ListViewOptions &options, bool force) noexcept
@@ -1809,6 +1819,7 @@ void FolderWindow::startDrag(size_t grabbed) noexcept
         m_dndItem = std::make_unique<FolderItem>(options, m_entries[grabbed], m_dnd.get());
         m_dndItem->layout().setPosition(YGEdgeLeft, 0.f);
         m_dndItem->layout().setPosition(YGEdgeTop, 0.f);
+        m_dndItem->icon.setImmediate(m_listView); // Not drawn at this size yet: shown right away
         m_dndItem->label.setSelected(true);
         m_dndItem->icon.setOpacity(0.85f);
         m_dndItem->label.setOpacity(0.85f);
@@ -1850,7 +1861,13 @@ void FolderWindow::startDrag(size_t grabbed) noexcept
         for (size_t idx = 0; idx < stack.size(); idx++)
         {
             const size_t i { stack[idx] };
-            m_dragImages.emplace_back(iconImage(i));
+            auto image { iconImage(i) };
+
+            // Never shown yet (it's being loaded): the drag doesn't wait for it
+            if (!image)
+                continue;
+
+            m_dragImages.emplace_back(std::move(image));
 
             if (idx < hidden.size())
                 continue; // Hidden: in the stack once it's complete

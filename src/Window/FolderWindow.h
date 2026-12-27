@@ -402,6 +402,8 @@ private:
 
     /// The view options shown reach the views (@p force: even if they didn't change).
     void applyIcons(const IconViewOptions &options, bool force = false) noexcept;
+    void showGridPicture(std::shared_ptr<RImage> picture) noexcept;
+    std::shared_ptr<ABRequest> m_pictureRequest; // The grid's background, being loaded
     void applyList(const ListViewOptions &options, bool force = false) noexcept;
 
     /// The folder's options in Settings, created if it has none.

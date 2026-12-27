@@ -105,19 +105,22 @@ void FolderListRow::updateTexts() noexcept
 
 void FolderListRow::updateImage() noexcept
 {
+    const bool sameItem { m_imagePath == m_entry.path };
+    m_imagePath = m_entry.path;
     auto image { m_image.get(m_entry, m_options.iconSize, m_options.preview) };
 
     if (image && m_image.isThumbnail())
         icon.setImage(image);
     else if (image) // The themed icon at the exact size it's drawn at (through the AssetBroker, see Assets)
-        icon.setImageProvider(ABCore::SizedProvider(image));
+        icon.setAsyncImageProvider(ABCore::AsyncSizedProvider(image), sameItem);
     else
         icon.setImage(nullptr);
 }
 
 void FolderListRow::setEntry(const DeskEntry &entry) noexcept
 {
-    const bool imageChanged { entry.path != m_entry.path || entry.mimeType != m_entry.mimeType || entry.launcher != m_entry.launcher };
+    const bool imageChanged { entry.path != m_entry.path || entry.mimeType != m_entry.mimeType || entry.launcher != m_entry.launcher ||
+        entry.modified != m_entry.modified }; // Its thumbnail
     m_entry = entry;
     updateTexts();
 

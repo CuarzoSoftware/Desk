@@ -182,6 +182,7 @@ private:
     bool m_sizeKnown { false }; // A folder's size was added up at least once
     std::vector<std::unique_ptr<AKInfoRow>> m_infoRows;
     std::vector<std::shared_ptr<const XDGDesktopEntry>> m_apps; // Those of appPopUp, the default one first
+    bool m_waitingIcon { false };             // See Assets::onIconReady
     std::filesystem::path m_waitingThumbnail; // Shown once decoded (see Assets::thumbnail())
 };
 

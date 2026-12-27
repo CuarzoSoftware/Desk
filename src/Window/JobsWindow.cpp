@@ -1,7 +1,6 @@
 #include <Window/JobsWindow.h>
 #include <Core/Desk.h>
 #include <CZ/AK/AKTheme.h>
-#include <CZ/AssetBroker/ABCore.h>
 #include <algorithm>
 #include <cmath>
 
@@ -30,8 +29,7 @@ JobsWindow::Row::Row(FileJob &j, AKNode *parent) noexcept :
     icon.layout().setHeight(IconSize);
     icon.layout().setFlexShrink(0.f);
 
-    if (const auto image { GetDesk()->assets.themedIcon(j.icons()) })
-        icon.setImageProvider(ABCore::SizedProvider(image));
+    icon.setAsyncImageProvider(GetDesk()->assets.iconProvider(j.icons()));
 
     column.layout().setFlex(1.f);
     column.layout().setMinWidth(0.f);

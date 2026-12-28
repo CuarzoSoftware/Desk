@@ -30,6 +30,8 @@ Desktop for Cuarzo OS, built on Marco (Wayland layer shell). It has three jobs:
   `mimeapps.list` and the installed apps' MIME types. For example, a photo opens in the photo viewer.
 - Drag icons to another cell to move them. Positions are remembered. Drag them onto other apps to
   hand them the files.
+- Drop a picture of a web page on the desktop, a folder or a folder window to save it there as a file. It works with
+  Voyager, Chromium and other apps that offer the picture itself.
 - Right click an icon for Open, Open With, Set Desktop Picture, Move to Trash or Eject. Folders and
   disks also have Launch Terminal from Here.
 - Right click the desktop for New Folder, the background options, Clean Up, Open Desktop Folder or

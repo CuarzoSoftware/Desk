@@ -937,18 +937,14 @@ void Background::dragOver(MDNDOffer &offer, const SkPoint &pos) noexcept
 
     if (target)
     {
-        const bool own { source && !source->m_dragKeys.empty() && offer.hasMimeType(DESK_ITEMS_MIME_TYPE) };
-        offer.accept(own ? DESK_ITEMS_MIME_TYPE : "text/uri-list");
-        offer.setActions(CZBitset<MDNDOffer::Action>(MDNDOffer::Copy | MDNDOffer::Move),
-                         target->entry().kind == DeskEntry::Kind::Volume ? MDNDOffer::Copy : MDNDOffer::Move);
+        GetDesk()->acceptFiles(offer, target->entry().kind == DeskEntry::Kind::Volume);
         return;
     }
 
     // Files from other apps: into the desktop folder.
     if (m_showsIcons && HasForeignFiles(offer))
     {
-        offer.accept("text/uri-list");
-        offer.setActions(CZBitset<MDNDOffer::Action>(MDNDOffer::Copy | MDNDOffer::Move), MDNDOffer::Move);
+        GetDesk()->acceptFiles(offer, false);
         return;
     }
 
@@ -981,11 +977,22 @@ void Background::dropped(MDNDOffer &offer, const SkPoint &pos) noexcept
     if (m_showsIcons && HasForeignFiles(offer))
     {
         auto *desk { GetDesk() };
-        const auto files { desk->dropInto(desk->desktopDir(), false, offer) };
+        const SkIPoint first { cellAt({ pos.x() - m_cell.width() / 2.f, pos.y() - m_cell.height() / 2.f }) };
+        const SkIPoint cell { std::clamp(first.x(), 0, m_cols - 1), std::clamp(first.y(), 0, m_rows - 1) };
+
+        // Without its data yet (e.g. a picture of a web page): placed once it's saved
+        const auto files { desk->dropInto(desk->desktopDir(), false, offer, [cell](const std::string &name){
+            auto *desk { GetDesk() };
+
+            if (desk->settings.sortBy == Settings::SortBy::Custom)
+            {
+                desk->setPosition(name, &cell);
+                desk->saveSettings();
+            }
+        }) };
 
         if (desk->settings.sortBy == Settings::SortBy::Custom && !files.empty())
         {
-            const SkIPoint first { cellAt({ pos.x() - m_cell.width() / 2.f, pos.y() - m_cell.height() / 2.f }) };
             std::error_code ec;
             Int32 row { first.y() };
 
@@ -1082,13 +1089,13 @@ DeskItem *Background::dropTargetAt(MDNDOffer &offer, const SkPoint &pos) const n
 
 bool Background::HasForeignFiles(MDNDOffer &offer) noexcept
 {
-    // Desk's own icons are handled as such; the dock's apps are launchers, not files to move.
+    // Desk's own icons are handled as such
     Background *source { GetDesk()->dragSource() };
 
     if (source && !source->m_dragKeys.empty() && offer.hasMimeType(DESK_ITEMS_MIME_TYPE))
         return false;
 
-    return offer.hasMimeType("text/uri-list") && !offer.hasMimeType("application/x-cz-shelf-app");
+    return GetDesk()->offersFiles(offer);
 }
 
 void Background::setDropTarget(DeskItem *target) noexcept

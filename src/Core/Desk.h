@@ -13,6 +13,7 @@
 #include <CZ/Core/CZTimer.h>
 #include <CZ/Core/CZWeak.h>
 #include <filesystem>
+#include <functional>
 #include <ctime>
 #include <unordered_map>
 #include <unordered_set>
@@ -122,11 +123,22 @@ public:
     /// Whether a drag offers files to drop into a folder: from other apps, or Desk's own.
     bool offersFiles(CZ::MDNDOffer &offer) const noexcept;
 
+    /// The type of the files offered by another app that Desk takes, empty if there's none. If it's a promised one (see
+    /// PromisedFiles) they can only be copied.
+    std::string foreignFilesType(CZ::MDNDOffer &offer) const noexcept;
+
+    /// Accepts the files offered by a drag over a folder: moved by default, or copied if @p copyByDefault.
+    void acceptFiles(CZ::MDNDOffer &offer, bool copyByDefault) const noexcept;
+
     /**
      * @brief Completes a drop of files into the folder @p dir (see transfer()): moved, or copied if
      *        the user chose it (or @p copyByDefault and no action was chosen). Returns the files.
+     *
+     * Promised files (see PromisedFiles) aren't returned, as they come later: @p received is called with the name each one
+     * gets, once it's there.
      */
-    std::vector<std::filesystem::path> dropInto(const std::filesystem::path &dir, bool copyByDefault, CZ::MDNDOffer &offer) noexcept;
+    std::vector<std::filesystem::path> dropInto(const std::filesystem::path &dir, bool copyByDefault, CZ::MDNDOffer &offer,
+                                                std::function<void(const std::string &name)> received = {}) noexcept;
 
     /// The files of a drop (Desk's own or another app's), completing it without moving them (e.g.
     /// folders added to the favorites).

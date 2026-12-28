@@ -2036,7 +2036,6 @@ void FolderWindow::dragOver(MDNDOffer &offer, const SkPoint &pos) noexcept
     }
 
     const bool own { !desk->dragFiles().empty() && (offer.hasMimeType(DESK_ITEMS_MIME_TYPE) || offer.hasMimeType(DESK_FILES_MIME_TYPE)) };
-    const char *mime { !own ? "text/uri-list" : offer.hasMimeType(DESK_ITEMS_MIME_TYPE) ? DESK_ITEMS_MIME_TYPE : DESK_FILES_MIME_TYPE };
 
     // Over a favorite: into its folder (moved), the row highlighted
     if (const auto favorite { sidebar.favoriteAt(pos) })
@@ -2044,8 +2043,7 @@ void FolderWindow::dragOver(MDNDOffer &offer, const SkPoint &pos) noexcept
         setDropTarget({});
         sidebar.showInsertionLine(std::nullopt);
         sidebar.setDropTarget(favorite);
-        offer.accept(mime);
-        offer.setActions(CZBitset<MDNDOffer::Action>(MDNDOffer::Copy | MDNDOffer::Move), MDNDOffer::Move);
+        desk->acceptFiles(offer, false);
         return;
     }
 
@@ -2059,7 +2057,7 @@ void FolderWindow::dragOver(MDNDOffer &offer, const SkPoint &pos) noexcept
         std::error_code ec;
         const auto &files { desk->dragFiles() };
 
-        if (own && (files.size() != 1 || !fs::is_directory(files.front(), ec)))
+        if (own ? files.size() != 1 || !fs::is_directory(files.front(), ec) : desk->foreignFilesType(offer) != "text/uri-list")
         {
             sidebar.showInsertionLine(std::nullopt);
             offer.accept("");
@@ -2067,7 +2065,7 @@ void FolderWindow::dragOver(MDNDOffer &offer, const SkPoint &pos) noexcept
         }
 
         sidebar.showInsertionLine(sidebar.favorites.items().size());
-        offer.accept(mime);
+        desk->acceptFiles(offer, true);
         offer.setActions(MDNDOffer::Copy, MDNDOffer::Copy);
         return;
     }
@@ -2078,9 +2076,7 @@ void FolderWindow::dragOver(MDNDOffer &offer, const SkPoint &pos) noexcept
     if (const auto target { dropTargetAt(offer, pos) })
     {
         setDropTarget(m_entries[*target].key);
-        offer.accept(mime);
-        offer.setActions(CZBitset<MDNDOffer::Action>(MDNDOffer::Copy | MDNDOffer::Move),
-                         m_entries[*target].kind == DeskEntry::Kind::Volume ? MDNDOffer::Copy : MDNDOffer::Move);
+        desk->acceptFiles(offer, m_entries[*target].kind == DeskEntry::Kind::Volume);
         return;
     }
 
@@ -2094,8 +2090,7 @@ void FolderWindow::dragOver(MDNDOffer &offer, const SkPoint &pos) noexcept
         return;
     }
 
-    offer.accept(mime);
-    offer.setActions(CZBitset<MDNDOffer::Action>(MDNDOffer::Copy | MDNDOffer::Move), MDNDOffer::Move);
+    desk->acceptFiles(offer, false);
 }
 
 void FolderWindow::dropped(MDNDOffer &offer, const SkPoint &pos) noexcept
@@ -2133,6 +2128,9 @@ void FolderWindow::dropped(MDNDOffer &offer, const SkPoint &pos) noexcept
     // A new favorite, at the end: a single folder (several files, or a file, are ignored)
     if (sidebar.overFavorites(pos))
     {
+        if (const std::string foreign { desk->foreignFilesType(offer) }; !foreign.empty() && foreign != "text/uri-list")
+            return;
+
         const auto files { desk->receiveDrop(offer) };
         std::error_code ec;
 

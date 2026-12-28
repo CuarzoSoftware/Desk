@@ -12,6 +12,7 @@
 #include <Core/Log.h>
 #include <Surfaces/Background.h>
 #include <Core/MenuBar.h>
+#include <Core/PromisedFiles.h>
 #include <Core/MountsWatcher.h>
 #include <Window/FolderWindow.h>
 #include <Window/InfoWindow.h>
@@ -1411,8 +1412,32 @@ static bool IsOwnDrag(const Desk &desk, MDNDOffer &offer) noexcept
 
 bool Desk::offersFiles(MDNDOffer &offer) const noexcept
 {
+    return IsOwnDrag(*this, offer) || !foreignFilesType(offer).empty();
+}
+
+std::string Desk::foreignFilesType(MDNDOffer &offer) const noexcept
+{
     // The dock's apps are launchers, not files to move
-    return IsOwnDrag(*this, offer) || (offer.hasMimeType("text/uri-list") && !offer.hasMimeType("application/x-cz-shelf-app"));
+    if (IsOwnDrag(*this, offer) || offer.hasMimeType("application/x-cz-shelf-app"))
+        return {};
+
+    // The browsers' list of a picture has its address, not a file
+    if (const std::string promised { PromisedFiles::NamedType(offer.mimeTypes()) }; !promised.empty())
+        return promised;
+
+    return offer.hasMimeType("text/uri-list") ? "text/uri-list" : PromisedFiles::PictureType(offer.mimeTypes());
+}
+
+void Desk::acceptFiles(MDNDOffer &offer, bool copyByDefault) const noexcept
+{
+    const std::string foreign { foreignFilesType(offer) };
+    offer.accept(!foreign.empty() ? foreign : offer.hasMimeType(DESK_ITEMS_MIME_TYPE) ? DESK_ITEMS_MIME_TYPE : DESK_FILES_MIME_TYPE);
+
+    // There's nothing to move until it's saved
+    if (!foreign.empty() && foreign != "text/uri-list")
+        offer.setActions(MDNDOffer::Copy, MDNDOffer::Copy);
+    else
+        offer.setActions(CZBitset<MDNDOffer::Action>(MDNDOffer::Copy | MDNDOffer::Move), copyByDefault ? MDNDOffer::Copy : MDNDOffer::Move);
 }
 
 std::string Desk::URIList(const std::vector<std::filesystem::path> &files) noexcept
@@ -1442,8 +1467,18 @@ std::string Desk::URIList(const std::vector<std::filesystem::path> &files) noexc
     return uris;
 }
 
-std::vector<std::filesystem::path> Desk::dropInto(const std::filesystem::path &dir, bool copyByDefault, MDNDOffer &offer) noexcept
+std::vector<std::filesystem::path> Desk::dropInto(const std::filesystem::path &dir, bool copyByDefault, MDNDOffer &offer,
+                                                  std::function<void(const std::string &name)> received) noexcept
 {
+    const std::string foreign { foreignFilesType(offer) };
+
+    if (!foreign.empty() && foreign != "text/uri-list")
+    {
+        const int fd { offer.receive(foreign) };
+        PromisedFiles::Receive(fd, foreign, dir, offer.finishLater(), std::move(received));
+        return {};
+    }
+
     // The action chosen by the compositor (e.g. a modifier held), else the target's default.
     const bool copy { offer.action() == MDNDOffer::Copy || (offer.action() != MDNDOffer::Move && copyByDefault) };
     auto files { receiveDrop(offer) };

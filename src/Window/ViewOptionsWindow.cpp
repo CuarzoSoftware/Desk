@@ -129,7 +129,7 @@ ViewOptionsWindow::ViewOptionsWindow() noexcept
     const auto openChanged = [this](bool){
         if (m_window)
             m_window->setAlwaysOpen(!m_always.checked() ? FolderOptions::View::Any :
-                                    m_mode == Mode::List ? FolderOptions::View::List : FolderOptions::View::Icons, m_browse.checked());
+                                    m_window->shownView(), m_browse.checked());
     };
     m_always.onToggled.subscribe(this, [openChanged](bool on){ openChanged(on); });
     m_browse.onToggled.subscribe(this, [openChanged](bool on){ openChanged(on); });
@@ -153,6 +153,10 @@ ViewOptionsWindow::ViewOptionsWindow() noexcept
 
             if (m_mode == Mode::List)
                 changeList([&](ListViewOptions &o){ o.sort = column; o.ascending = ascending; });
+            else if (m_mode == Mode::Columns)
+                changeColumns([&](ColumnViewOptions &o){ o.sort = column; o.ascending = ascending; });
+            else if (m_mode == Mode::Gallery)
+                changeGallery([&](GalleryViewOptions &o){ o.sort = column; o.ascending = ascending; });
             else
                 changeIconView([&](IconViewOptions &o){ o.sort = column; o.ascending = ascending; });
         }
@@ -161,6 +165,7 @@ ViewOptionsWindow::ViewOptionsWindow() noexcept
     /* Sizes */
 
     m_iconSize.onChanged = [this](Int32 size, bool done){ changeIcons([size](IconOptions &o){ o.iconSize = size; }, done); };
+    m_thumbnailSize.onChanged = [this](Int32 size, bool done){ changeGallery([size](GalleryViewOptions &o){ o.thumbnailSize = size; }, done); };
     m_gridSpacing.onChanged = [this](Int32 spacing, bool done){ changeIcons([spacing](IconOptions &o){ o.gridSpacing = spacing; }, done); };
     m_listIconSize.onSelected.subscribe(this, [this](size_t index){
         changeList([index](ListViewOptions &o){ o.iconSize = index == 0 ? DESK_LIST_ICON_SIZE : DESK_LIST_LARGE_ICON_SIZE; });
@@ -179,6 +184,8 @@ ViewOptionsWindow::ViewOptionsWindow() noexcept
 
         if (m_mode == Mode::List)
             changeList([size](ListViewOptions &o){ o.textSize = size; });
+        else if (m_mode == Mode::Columns)
+            changeColumns([size](ColumnViewOptions &o){ o.textSize = size; });
         else
             changeIcons([size](IconOptions &o){ o.textSize = size; });
     });
@@ -210,8 +217,18 @@ ViewOptionsWindow::ViewOptionsWindow() noexcept
     m_preview.onToggled.subscribe(this, [this](bool on){
         if (m_mode == Mode::List)
             changeList([on](ListViewOptions &o){ o.preview = on; });
+        else if (m_mode == Mode::Columns)
+            changeColumns([on](ColumnViewOptions &o){ o.preview = on; });
+        else if (m_mode == Mode::Gallery)
+            changeGallery([on](GalleryViewOptions &o){ o.preview = on; });
         else
             changeIcons([on](IconOptions &o){ o.preview = on; });
+    });
+    m_icons.onToggled.subscribe(this, [this](bool on){ changeColumns([on](ColumnViewOptions &o){ o.icons = on; }); });
+    m_names.onToggled.subscribe(this, [this](bool on){ changeGallery([on](GalleryViewOptions &o){ o.names = on; }); });
+    m_previewColumn.onToggled.subscribe(this, [this](bool on){
+        changeColumns([on](ColumnViewOptions &o){ o.previewColumn = on; });
+        changeGallery([on](GalleryViewOptions &o){ o.previewPane = on; });
     });
 
     /* Background */
@@ -321,6 +338,26 @@ void ViewOptionsWindow::changeList(const std::function<void(ListViewOptions &opt
     m_window->setListOptions(options);
 }
 
+void ViewOptionsWindow::changeColumns(const std::function<void(ColumnViewOptions &options)> &change) noexcept
+{
+    if (!m_window || m_mode != Mode::Columns)
+        return;
+
+    ColumnViewOptions options { m_window->columnOptions() };
+    change(options);
+    m_window->setColumnOptions(options);
+}
+
+void ViewOptionsWindow::changeGallery(const std::function<void(GalleryViewOptions &options)> &change, bool save) noexcept
+{
+    if (!m_window || m_mode != Mode::Gallery)
+        return;
+
+    GalleryViewOptions options { m_window->galleryOptions() };
+    change(options);
+    m_window->setGalleryOptions(options, save);
+}
+
 void ViewOptionsWindow::choosePicture() noexcept
 {
     if (!m_window || m_chooser.busy())
@@ -357,43 +394,64 @@ void ViewOptionsWindow::refresh() noexcept
     if (!m_desktop && !m_window)
         return;
 
-    m_mode = m_desktop ? Mode::Desktop : m_window->listView() ? Mode::List : Mode::Icons;
-    const bool list { m_mode == Mode::List }, folder { m_mode != Mode::Desktop };
+    m_mode = Mode::Desktop;
+    const char *viewName { "" };
+
+    if (!m_desktop)
+        switch (m_window->shownView())
+        {
+        case FolderOptions::View::List:    m_mode = Mode::List;    viewName = "list";    break;
+        case FolderOptions::View::Columns: m_mode = Mode::Columns; viewName = "column";  break;
+        case FolderOptions::View::Gallery: m_mode = Mode::Gallery; viewName = "gallery"; break;
+        default:                           m_mode = Mode::Icons;   viewName = "icon";    break;
+        }
+
+    const bool list { m_mode == Mode::List }, columns { m_mode == Mode::Columns }, gallery { m_mode == Mode::Gallery };
+    const bool folder { m_mode != Mode::Desktop }, grid { m_mode == Mode::Desktop || m_mode == Mode::Icons };
     const IconViewOptions *iconView { folder ? &m_window->iconOptions() : nullptr };
     const IconOptions &icons { iconView ? *iconView : settings.icons };
     const ListViewOptions listOptions { folder ? m_window->listOptions() : ListViewOptions {} };
+    const ColumnViewOptions columnOptions { folder ? m_window->columnOptions() : ColumnViewOptions {} };
+    const GalleryViewOptions galleryOptions { folder ? m_window->galleryOptions() : GalleryViewOptions {} };
 
     setPanelTitle(folder ? desk->displayName(m_window->folder()) : "Desktop");
 
     m_open.setVisible(folder);
     m_sort.line.setVisible(folder);
-    m_iconSize.setVisible(!list);
-    m_gridSpacing.setVisible(!list);
+    m_sizes.setVisible(!columns);
+    m_iconSize.setVisible(grid);
+    m_gridSpacing.setVisible(grid);
     m_listIconRow.setVisible(list);
-    m_label.setVisible(!list);
+    m_thumbnailSize.setVisible(gallery);
+    m_text.setVisible(!gallery);
+    m_label.setVisible(grid);
     m_columns.setVisible(list);
     m_relativeDates.setVisible(list);
     m_calculateSizes.setVisible(list);
-    m_itemInfo.setVisible(!list);
+    m_itemInfo.setVisible(grid);
+    m_icons.setVisible(columns);
+    m_previewColumn.setVisible(columns || gallery);
+    m_names.setVisible(gallery);
     m_background.setVisible(m_mode == Mode::Icons);
-    m_defaults.setVisible(folder);
+    m_defaults.setVisible(folder && !columns); // The columns' are every folder's
 
     if (folder)
     {
         const auto *own { settings.folderOptions(m_window->folder()) };
-        const bool always { own && own->alwaysOpen == (list ? FolderOptions::View::List : FolderOptions::View::Icons) };
-        m_always.setLabel(list ? "Always open in list view" : "Always open in icon view");
-        m_browse.setLabel(list ? "Browse in list view" : "Browse in icon view");
+        const bool always { own && own->alwaysOpen == m_window->shownView() };
+        m_always.setLabel(std::string("Always open in ") + viewName + " view");
+        m_browse.setLabel(std::string("Browse in ") + viewName + " view");
         m_always.setChecked(always);
         m_browse.setChecked(always && own->browse);
         m_browse.setEnabled(always);
-        m_sortBy.setItems({ "Name", "Kind", "Date Modified", "Size" }, IndexOf(FolderSorts, list ? listOptions.sort : iconView->sort));
+        m_sortBy.setItems({ "Name", "Kind", "Date Modified", "Size" }, IndexOf(FolderSorts, list ? listOptions.sort : columns ? columnOptions.sort : gallery ? galleryOptions.sort : iconView->sort));
     }
     else
         m_sortBy.setItems({ "None", "Name", "Kind", "Size" }, IndexOf(DesktopSorts, settings.sortBy));
 
-    m_textSize.setSelectedIndex(IndexOf(DESK_LABEL_FONT_SIZES, list ? listOptions.textSize : icons.textSize));
-    m_preview.setChecked(list ? listOptions.preview : icons.preview);
+    m_textSize.setSelectedIndex(IndexOf(DESK_LABEL_FONT_SIZES, list ? listOptions.textSize : columns ? columnOptions.textSize : icons.textSize));
+    m_preview.setChecked(list ? listOptions.preview : columns ? columnOptions.preview : gallery ? galleryOptions.preview : icons.preview);
+    m_previewColumn.setChecked(columns ? columnOptions.previewColumn : galleryOptions.previewPane);
 
     if (list)
     {
@@ -403,6 +461,16 @@ void ViewOptionsWindow::refresh() noexcept
         m_kindColumn.setChecked(listOptions.kindColumn);
         m_relativeDates.setChecked(listOptions.relativeDates);
         m_calculateSizes.setChecked(listOptions.calculateSizes);
+    }
+    else if (columns)
+        m_icons.setChecked(columnOptions.icons);
+    else if (gallery)
+    {
+        static const std::vector<Int32> sizes(std::begin(DESK_GALLERY_THUMBNAIL_SIZES), std::end(DESK_GALLERY_THUMBNAIL_SIZES));
+        const std::string size { std::to_string(galleryOptions.thumbnailSize) };
+        m_thumbnailSize.value.setText(size + " × " + size);
+        m_thumbnailSize.setValues(sizes, galleryOptions.thumbnailSize);
+        m_names.setChecked(galleryOptions.names);
     }
     else
     {

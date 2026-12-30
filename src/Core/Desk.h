@@ -68,6 +68,12 @@ struct DeskEntry
 
     /// Launchers (.desktop files of type Application): shown with their own name and icon.
     std::shared_ptr<const XDGDesktopEntry> launcher;
+
+    /// A folder or a disk: shown in a window (not the launchers).
+    bool isFolder() const noexcept { return kind == Kind::Volume || (!launcher && mimeType == "inode/directory"); }
+
+    /// kindName to be shown: capitalized like Finder's (descriptions may start in lowercase, e.g. in Spanish).
+    std::string kindTitle() const noexcept;
 };
 
 /**
@@ -428,6 +434,11 @@ private:
     std::unique_ptr<ViewOptionsWindow> m_viewOptions;
     std::unique_ptr<CZTimer> m_windowsTimer;
     std::unique_ptr<CZTimer> m_deactivatedTimer; // See windowDeactivated()
+
+    /// Launches them, asking first for those not allowed to run yet.
+    void openAppImages(const std::vector<std::filesystem::path> &files) noexcept;
+    void showAppFailure(const std::filesystem::path &file, const std::string &reason) noexcept;
+    std::unique_ptr<MDialog> m_appDialog;
     void destroyClosedWindows() noexcept;
 
     Int32 m_inotify { -1 };

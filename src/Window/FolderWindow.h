@@ -17,6 +17,9 @@
 #include <Nodes/ViewPopUp.h>
 #include <Nodes/FolderListRow.h>
 #include <Window/FolderListHeader.h>
+#include <Window/ColumnsView.h>
+#include <Window/GalleryView.h>
+#include <Window/PathBar.h>
 #include <Nodes/RenameField.h>
 #include <CZ/Marco/MCommands.h>
 #include <Nodes/SelectionBox.h>
@@ -82,6 +85,17 @@ class FileSearch;
  * remembered). Both only create the cells in view, so folders with thousands of files scroll as
  * smoothly as small ones. Clicking a column title of the list sorts by it (again: reversed).
  *
+ * There are two more views, not in file choosers:
+ * - Columns (see ColumnsView): the folder selected is shown in the next column, and so on; a file, in
+ *   a preview. Left and right go from column to column. The model is the active column's (m_dir is
+ *   its folder), and it's swapped with another one's when that one is clicked (activateColumn()).
+ *   The folder shown (folder()) is that of the last column.
+ * - Gallery (see GalleryView): the file selected, large, over the thumbnails of all of them. There's
+ *   always one selected.
+ *
+ * Below the files, the route to the folder (see PathBar) and its items and free space (StatusBar),
+ * each hidden from the View menu.
+ *
  * The search field (⌃F, at the toolbar's right) finds the files of the folder and its subfolders
  * whose names contain what's typed (see FileSearch): they replace the folder's files as they're
  * found, in either view, sorted like them, and act like them (opened, dragged, renamed, trashed...).
@@ -106,11 +120,12 @@ public:
     Mode mode() const noexcept { return m_mode; }
     bool picker() const noexcept { return m_mode == Mode::Picker; }
 
-    /// The folder shown.
-    const std::filesystem::path &folder() const noexcept { return m_dir; }
+    /// The folder shown (as columns, the last one's).
+    const std::filesystem::path &folder() const noexcept;
 
-    /// Shows @p dir (recorded in the history: see goBack()).
-    void go(const std::filesystem::path &dir) noexcept;
+    /// Shows @p dir (recorded in the history: see goBack()). @p inside: it was opened from the one
+    /// shown, whose columns stay before its own.
+    void go(const std::filesystem::path &dir, bool inside = false) noexcept;
 
     /// Selects the file named @p name (nothing if it's not here).
     void select(const std::string &name) noexcept;
@@ -167,18 +182,27 @@ public:
     /// Edits the name of the only file selected (see RenameField).
     void renameSelection() noexcept;
 
-    /// Shows the files as a list (true) or as icons.
-    void setListView(bool list) noexcept;
-    bool listView() const noexcept { return m_listView; }
+    using View = FolderOptions::View;
+
+    /// How the files are shown (never View::Any).
+    void setView(View view) noexcept;
+
+    /// The one shown (searching from the columns, a list: see searchFor()).
+    View shownView() const noexcept { return m_view; }
 
     /* How the files are shown (see ViewOptions.h): the folder's own options, else the defaults.
-     * Changing them gives the folder its own (only for the view shown). */
+     * Changing them gives the folder its own (only for the view shown). The columns' are the same
+     * for every folder. */
     const IconViewOptions &iconOptions() const noexcept { return m_icons; }
     const ListViewOptions &listOptions() const noexcept { return m_list; }
+    const ColumnViewOptions &columnOptions() const noexcept { return m_columnOptions; }
+    const GalleryViewOptions &galleryOptions() const noexcept { return m_gallery; }
 
     /// @p save: false while a slider is being dragged.
     void setIconOptions(const IconViewOptions &options, bool save = true) noexcept;
     void setListOptions(const ListViewOptions &options, bool save = true) noexcept;
+    void setColumnOptions(const ColumnViewOptions &options, bool save = true) noexcept;
+    void setGalleryOptions(const GalleryViewOptions &options, bool save = true) noexcept;
 
     /// The folder is always shown in @p view (and the folders in it with @p browse).
     void setAlwaysOpen(FolderOptions::View view, bool browse) noexcept;
@@ -197,12 +221,16 @@ public:
     bool sortAscending() const noexcept { return m_sortAscending; }
 
     /// Finds the files of the folder and its subfolders whose names contain @p query (see the
-    /// class description). Empty: shows the folder's files again.
+    /// class description). Empty: shows the folder's files again. As columns, the matches are
+    /// shown as a list meanwhile.
     void searchFor(const std::string &query) noexcept;
 
     /// The text searched (empty: the folder's files are shown).
     const std::string &searchQuery() const noexcept { return m_searchQuery; }
     bool searching() const noexcept { return !m_searchQuery.empty(); }
+
+    /// The path and status bars, shown or not (see Settings::pathBar).
+    void showBars() noexcept;
 
     /// Gives the keyboard to the search field (⌃F).
     void focusSearch() noexcept;
@@ -223,7 +251,7 @@ public:
         AKText title { "", &toolbar };
         AKContainer toolbarSpacer { YGFlexDirectionRow, false, &toolbar }; // What follows is at the right
         AKButton emptyTrash { "Empty", &toolbar }; // Showing the trash only (see askEmptyTrash())
-        ViewPopUp viewSwitch { &toolbar }; // Grid or List
+        ViewPopUp viewSwitch { &toolbar }; // Grid, List...
         AKSearchField searchField { "Search", &toolbar };     // Not in Mode::Picker (see FilePicker)
         AKActivityIndicator searchActivity { 16, &searchField }; // In place of its magnifying glass while searching (see searchFor())
         // List view only: the column titles, scrolled horizontally with the list (in a clipping box)
@@ -234,6 +262,10 @@ public:
         AKImageFrame gridPicture { &gridBackground };
         AKGridView grid { this }; // The files' icons (FolderItem cells)
         AKListView list { this }; // The files' rows (FolderListRow cells)
+        ColumnsView columns { this };
+        GalleryView gallery { this };
+        PathBar pathBar { this };     // Below the files in every view, not in Mode::Picker
+        StatusBar statusBar { this };
         SelectionBox selectionBox { this }; // Rubber band selection, over the files
         AKEdgeShadow separator { CZEdgeLeft, this }; // Over the sidebar's trailing edge
 
@@ -266,7 +298,7 @@ protected:
     virtual bool allowsMultipleSelection() const noexcept { return true; }
 
     /// The selection, the folder or the files shown are about to change (they may not have yet).
-    virtual void stateChanged() noexcept {}
+    virtual void stateChanged() noexcept;
 
     /// The files shown (in view order).
     const std::vector<DeskEntry> &entries() const noexcept { return m_entries; }
@@ -285,8 +317,17 @@ private:
     std::vector<DeskEntry> m_read; // Mode::Picker: the files read, those shown or not (see refilter())
     std::unique_ptr<MDialog> m_dialog; // "Are you sure you want to empty the trash?"
 
-    /// Shows @p dir (without recording it), selecting the item @p select if any.
-    void navigate(const std::filesystem::path &dir, const std::string &select = {}) noexcept;
+    /// Shows @p dir (without recording it), selecting the item @p select if any. @p root: its first
+    /// column, if it's inside (none: itself).
+    void navigate(const std::filesystem::path &dir, const std::string &select = {}, const std::filesystem::path &root = {}) noexcept;
+
+    // Where back and forward go: a folder and its first column
+    struct Place
+    {
+        std::filesystem::path dir, root;
+    };
+
+    Place place() const noexcept { return { folder(), m_columnRoot }; }
 
     /// Reads the folder again (in the background), then updates the icons (keeping the selection).
     void rescan() noexcept;
@@ -315,23 +356,69 @@ private:
     /// The window's and toolbar's titles: the folder's name (searching: what's searched too).
     void updateTitle() noexcept;
 
-    /// Watches m_dir for changes (inotify).
+    /// Watches the folder for changes (inotify), and those of the other columns.
     void watch() noexcept;
+
+    /// Some of those watched changed: they're read again.
+    void rescanChanged() noexcept;
 
     /// The folder went away (deleted, its disk ejected...): shows the closest one that exists.
     bool leaveIfGone() noexcept;
 
     void updateNavigation() noexcept;
 
-    /// The view shown (grid or list: the list is an AKGridView too).
-    AKGridView &view() noexcept { return m_listView ? static_cast<AKGridView&>(content.list) : content.grid; }
-    const AKGridView &view() const noexcept { return m_listView ? static_cast<const AKGridView&>(content.list) : content.grid; }
+    /// The view shown (a list is an AKGridView too): as columns, the active one.
+    const AKGridView &view() const noexcept;
+    AKGridView &view() noexcept { return const_cast<AKGridView&>(std::as_const(*this).view()); }
+
+    /// Whether its cells are rows (FolderListRow), or icons (FolderItem).
+    bool rows() const noexcept { return m_view == View::List || m_view == View::Columns; }
+
+    /// The options of the icons, or of the rows, of the view shown.
+    const IconViewOptions &itemOptions() const noexcept { return m_view == View::Gallery ? m_thumbnails : m_icons; }
+    const ListViewOptions &rowOptions() const noexcept { return m_view == View::Columns ? content.columns.rowOptions() : m_list; }
+
+    /// Where the view shown is (content coordinates), as its scrolls and columns are now (before they're laid out).
+    SkIPoint viewOrigin() const noexcept;
+
+    /* Columns (see ColumnsView) */
+
+    using Column = ColumnsView::Column;
+
+    bool isActive(const Column &column) const noexcept { return !content.columns.columns().empty() && &column == &content.columns.activeColumn(); }
+
+    /// The columns from m_columnRoot to m_dir, the active one. @p fresh: another folder is shown now
+    /// (nothing after it).
+    void ensureColumns(bool fresh) noexcept;
+
+    /// The keyboard and the selection go to another column: its files are the model now.
+    void activateColumn(size_t index) noexcept;
+
+    /// The column of the folder selected (if any) is the active one now.
+    void activateChild() noexcept;
+
+    /// Reads the folder of a column which isn't the active one (that's rescan()).
+    void scanColumn(Column &column) noexcept;
+    void columnRead(Column &column, std::vector<DeskEntry> &&entries) noexcept;
+
+    /// What follows the selection: the next column or the preview, the file shown by the gallery.
+    void syncSelection() noexcept;
+
+    /// The path and status bars follow the folder, its files and the selection.
+    void updateBars() noexcept;
+
+    /// Searched from the columns: shown again once the search ends.
+    void restoreColumns() noexcept;
+
+    void openDividerMenu(size_t column, const CZPointerButtonEvent &event) noexcept;
 
     /// Shows @p selected on a cell of the view shown.
     void setCellSelected(AKNode &cell, bool selected) noexcept;
 
-    /// Sorts m_entries (see sortBy()) and shows them again.
+    /// Sorts m_entries (see sortBy()).
     void sortEntries() noexcept;
+    void sort(std::vector<DeskEntry> &entries) const noexcept;
+    void indexEntries() noexcept;
 
     /// The file whose icon or name is under @p pos (scene coordinates).
     std::optional<size_t> indexAt(const SkPoint &pos) const noexcept;
@@ -373,8 +460,11 @@ private:
     void dropped(MDNDOffer &offer, const SkPoint &pos) noexcept;
 
     /// The folder or disk a drag over @p pos would drop into, if any.
-    std::optional<size_t> dropTargetAt(MDNDOffer &offer, const SkPoint &pos) const noexcept;
-    void setDropTarget(const std::string &key) noexcept;
+    const DeskEntry *dropTargetAt(MDNDOffer &offer, const SkPoint &pos) const noexcept;
+    void setDropTarget(const std::filesystem::path &path) noexcept;
+
+    /// The folder whose files are under @p pos, where a drag not over one of them would drop.
+    const std::filesystem::path *dropFolderAt(const SkPoint &pos) const noexcept;
 
     /// Hides what shows where a drag would drop (highlighted files and favorites, the favorites' line).
     void clearDropFeedback() noexcept;
@@ -382,8 +472,8 @@ private:
     /// Whether the drag is a sidebar favorite being reordered (see FolderSidebar).
     bool reorderingFavorite(MDNDOffer &offer) const noexcept;
 
-    /// Whether the drag carries this folder's own files only (dropping them here does nothing).
-    bool dragsFromHere(MDNDOffer &offer) const noexcept;
+    /// Whether the drag carries @p dir's own files only (dropping them there does nothing).
+    bool dragsFrom(MDNDOffer &offer, const std::filesystem::path &dir) const noexcept;
 
     /// The files and apps of the selection about to be opened (not folders): their icons grow in
     /// place while fading out (see OpenZoom), those in view (a few of them at most, it's a hint).
@@ -405,6 +495,8 @@ private:
     void showGridPicture(std::shared_ptr<RImage> picture) noexcept;
     std::shared_ptr<ABRequest> m_pictureRequest; // The grid's background, being loaded
     void applyList(const ListViewOptions &options, bool force = false) noexcept;
+    void applyColumnView(const ColumnViewOptions &options, bool force = false) noexcept;
+    void applyGallery(const GalleryViewOptions &options, bool force = false) noexcept;
 
     /// The folder's options in Settings, created if it has none.
     FolderOptions &ownOptions() noexcept;
@@ -415,8 +507,8 @@ private:
     /// The sort order of the view shown is shown.
     void applySort() noexcept;
 
-    /// Shows the files as a list or icons, without choosing it (see setListView()).
-    void showView(bool list) noexcept;
+    /// Shows the files in another view, without choosing it (see setView()).
+    void showView(View view) noexcept;
 
     /// The size of the folders shown (see ListViewOptions::calculateSizes): asked for, or forgotten.
     void updateFolderSizes() noexcept;
@@ -435,8 +527,8 @@ private:
     SkScalar listViewportWidth() const noexcept;
 
     /// The rename field of the view shown.
-    RenameField &renameField() noexcept { return m_listView ? content.listRenameField : content.gridRenameField; }
-    const RenameField &renameField() const noexcept { return m_listView ? content.listRenameField : content.gridRenameField; }
+    RenameField &renameField() noexcept { return rows() ? content.listRenameField : content.gridRenameField; }
+    const RenameField &renameField() const noexcept { return rows() ? content.listRenameField : content.gridRenameField; }
 
     /// Where the name of @p index is edited (content coordinates, see renameSelection()): the
     /// label's box (as wide as the cell) or the row's name column.
@@ -450,10 +542,12 @@ private:
 
     void openItemsMenu(const CZPointerButtonEvent &event) noexcept;
     void openFolderMenu(const CZPointerButtonEvent &event) noexcept;
+    void openPathMenu(const DeskEntry &entry, const CZPointerButtonEvent &event) noexcept;
     void openFavoriteMenu(const std::filesystem::path &folder, const CZPointerButtonEvent &event) noexcept;
 
     std::filesystem::path m_dir;
-    std::vector<std::filesystem::path> m_backStack, m_forwardStack;
+    std::filesystem::path m_columnRoot; // The folder of the first column (m_dir or one it's in)
+    std::vector<Place> m_backStack, m_forwardStack;
     // The model: the files (in grid order) and the selected ones (by key)
     std::vector<DeskEntry> m_entries;
     std::unordered_map<std::string, size_t> m_indexByKey;
@@ -471,20 +565,30 @@ private:
     UInt32 m_scanStartMs { 0 };
     std::string m_selectWhenLoaded; // Selected once the folder is read
     bool m_renameWhenLoaded { false }; // And its name edited (a new folder, see newFolder())
+    bool m_selectFirstWhenLoaded { false }; // The first one (entered with the keyboard, see activateChild())
 
     std::string m_lastSelectedKey; // Where the arrow keys move from
     std::string m_anchorKey;       // Where a Shift+click range starts (the list, see selectRange())
-    bool m_listView { false };
+    View m_view { View::Icons };
+    CZTimer m_syncTimer;           // See syncSelection()
+    CZTimer m_barsTimer;           // See updateBars()
+    CZTimer m_childTimer;          // Reading the folder selected takes long: the column's previous files go (see Column::stale)
+    std::filesystem::path m_syncedDir; // folder() the last time
+    size_t m_galleryIndex { 0 };   // The one shown: if it goes away, the next one is
+    bool m_columnsAfterSearch { false }; // See restoreColumns()
 
     // How the files are shown (see applyViewOptions()), and what the user chose for this window: it
     // goes with it from folder to folder (those with their own options have theirs)
     IconViewOptions m_icons;
     ListViewOptions m_list;
-    bool m_windowListView { false };
+    ColumnViewOptions m_columnOptions;
+    GalleryViewOptions m_gallery;
+    IconViewOptions m_thumbnails { m_gallery.thumbnails() };
+    View m_windowView { View::Icons };
     std::optional<std::pair<SortColumn, bool>> m_windowSort;
     bool m_optionsPending { false };  // Another folder: applied once its files are shown
     std::filesystem::path m_optionsDir;                            // The last applied
-    FolderOptions::View m_optionsView { FolderOptions::View::Any }; // And the view it always opens in
+    View m_optionsView { View::Any }; // And the view it always opens in
     CZTimer m_sizesTimer;             // Folder sizes known: sorted again, once for several
 
     // The list's columns: the shared ones (Settings::listColumns), with the name's width for this
@@ -497,7 +601,9 @@ private:
     std::string m_lastClickKey;
     bool m_showsHidden { false };
 
-    Int32 m_inotify { -1 }, m_watch { -1 };
+    Int32 m_inotify { -1 };
+    std::unordered_map<Int32, std::filesystem::path> m_watches;
+    std::unordered_set<std::string> m_changed; // Folders to read again (see rescanChanged())
     std::shared_ptr<CZEventSource> m_inotifySource;
     CZTimer m_rescanTimer;
 
@@ -530,7 +636,7 @@ private:
     std::vector<std::shared_ptr<RImage>> m_dragImages; // Back to front (the grabbed one last)
     std::unordered_set<std::string> m_dragKeys;        // Dimmed meanwhile
     SkIPoint m_grabInIcon {}; // Pointer position within the grabbed icon (at the stack's size)
-    std::string m_dropTargetKey; // Folder/disk highlighted as the drop target
+    std::filesystem::path m_dropTarget; // Folder/disk highlighted as the drop target
 
     // A rename ended with Enter or Escape: that same key press isn't a shortcut (see renameOwnsKey())
     UInt64 m_renameClosedMs { 0 };

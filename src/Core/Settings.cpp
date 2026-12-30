@@ -182,6 +182,49 @@ static void ReadListView(const GroupReader &r, ListViewOptions &o) noexcept
     }
 }
 
+static void ReadColumnView(const GroupReader &r, ColumnViewOptions &o) noexcept
+{
+    r.read("TextSize", o.textSize, 8, 24);
+    r.read("Icons", o.icons);
+    r.read("Preview", o.preview);
+    r.read("PreviewColumn", o.previewColumn);
+    r.read("Sort", o.sort);
+    r.read("Ascending", o.ascending);
+}
+
+static void ReadGalleryView(const GroupReader &r, GalleryViewOptions &o) noexcept
+{
+    r.read("Size", o.thumbnailSize, 16, 256);
+    r.read("Preview", o.preview);
+    r.read("PreviewPane", o.previewPane);
+    r.read("ShowNames", o.names);
+    r.read("Sort", o.sort);
+    r.read("Ascending", o.ascending);
+}
+
+static constexpr std::pair<FolderOptions::View, const char*> ViewNames[] {
+    { FolderOptions::View::Icons, "Icons" }, { FolderOptions::View::List, "List" },
+    { FolderOptions::View::Columns, "Columns" }, { FolderOptions::View::Gallery, "Gallery" } };
+
+// Any: none of them
+static FolderOptions::View ViewNamed(const std::string &name) noexcept
+{
+    for (const auto &[view, viewName] : ViewNames)
+        if (name == viewName)
+            return view;
+
+    return FolderOptions::View::Any;
+}
+
+static const char *ViewName(FolderOptions::View view) noexcept
+{
+    for (const auto &[named, name] : ViewNames)
+        if (named == view)
+            return name;
+
+    return "";
+}
+
 static const char *Bool(bool value) noexcept { return value ? "true" : "false"; }
 
 static std::string ColorCode(SkColor color) noexcept
@@ -229,6 +272,26 @@ static void WriteListView(std::ostream &out, const std::string &p, const ListVie
         << p << "RelativeDates=" << Bool(o.relativeDates) << '\n'
         << p << "CalculateSizes=" << Bool(o.calculateSizes) << '\n'
         << p << "Preview=" << Bool(o.preview) << '\n'
+        << p << "Sort=" << SortName(o.sort) << '\n'
+        << p << "Ascending=" << Bool(o.ascending) << '\n';
+}
+
+static void WriteColumnView(std::ostream &out, const ColumnViewOptions &o) noexcept
+{
+    out << "TextSize=" << o.textSize << '\n'
+        << "Icons=" << Bool(o.icons) << '\n'
+        << "Preview=" << Bool(o.preview) << '\n'
+        << "PreviewColumn=" << Bool(o.previewColumn) << '\n'
+        << "Sort=" << SortName(o.sort) << '\n'
+        << "Ascending=" << Bool(o.ascending) << '\n';
+}
+
+static void WriteGalleryView(std::ostream &out, const std::string &p, const GalleryViewOptions &o) noexcept
+{
+    out << p << "Size=" << o.thumbnailSize << '\n'
+        << p << "Preview=" << Bool(o.preview) << '\n'
+        << p << "PreviewPane=" << Bool(o.previewPane) << '\n'
+        << p << "ShowNames=" << Bool(o.names) << '\n'
         << p << "Sort=" << SortName(o.sort) << '\n'
         << p << "Ascending=" << Bool(o.ascending) << '\n';
 }
@@ -325,6 +388,10 @@ void Settings::load() noexcept
             ReadIconView({ entries, "" }, iconView);
         else if (name == "ListView")
             ReadListView({ entries, "" }, listOptions);
+        else if (name == "ColumnView")
+            ReadColumnView({ entries, "" }, columnView);
+        else if (name == "GalleryView")
+            ReadGalleryView({ entries, "" }, galleryView);
     }
 
     // The folders' own ones
@@ -340,8 +407,7 @@ void Settings::load() noexcept
             return std::any_of(entries.begin(), entries.end(), [prefix](const auto &e){ return e.first.starts_with(prefix); }); };
 
         if (const auto it { entries.find("AlwaysOpen") }; it != entries.end())
-            options.alwaysOpen = it->second == "Icons" ? FolderOptions::View::Icons :
-                                 it->second == "List" ? FolderOptions::View::List : FolderOptions::View::Any;
+            options.alwaysOpen = ViewNamed(it->second);
 
         GroupReader { entries, "" }.read("Browse", options.browse);
 
@@ -352,6 +418,9 @@ void Settings::load() noexcept
         if (has("List."))
             ReadListView({ entries, "List." }, options.list.emplace(listOptions));
 
+        if (has("Gallery."))
+            ReadGalleryView({ entries, "Gallery." }, options.gallery.emplace(galleryView));
+
         if (!options.empty())
             folders[DecodeKey(name.substr(folder.size()))] = std::move(options);
     }
@@ -360,7 +429,22 @@ void Settings::load() noexcept
         sortBy = *v == "Name" ? SortBy::Name : *v == "Kind" ? SortBy::Kind : *v == "Size" ? SortBy::Size : SortBy::Custom;
 
     if (auto v { value("Windows", "View") })
-        listView = *v == "List";
+        if (view = ViewNamed(*v); view == FolderOptions::View::Any)
+            view = FolderOptions::View::Icons; // "Grid"
+
+    if (auto v { value("Windows", "ColumnWidth") })
+        if (const int w { std::atoi(v->c_str()) }; w > 0)
+            columnWidth = std::clamp(w, DESK_COLUMN_WIDTH_MIN, DESK_COLUMN_WIDTH_MAX);
+
+    if (auto v { value("Windows", "PathBar") })
+        pathBar = *v != "false";
+
+    if (auto v { value("Windows", "StatusBar") })
+        statusBar = *v != "false";
+
+    if (auto v { value("Windows", "PreviewWidth") })
+        if (const int w { std::atoi(v->c_str()) }; w > 0)
+            previewWidth = std::clamp(w, DESK_PREVIEW_WIDTH_MIN, DESK_PREVIEW_WIDTH_MAX);
 
     // Comma separated (empty: every section expanded)
     if (auto v { value("Info", "Collapsed") })
@@ -449,6 +533,10 @@ void Settings::save() noexcept
         WriteIconView(out, "", iconView);
         out << "\n[ListView]\n";
         WriteListView(out, "", listOptions);
+        out << "\n[ColumnView]\n";
+        WriteColumnView(out, columnView);
+        out << "\n[GalleryView]\n";
+        WriteGalleryView(out, "", galleryView);
         out << '\n';
 
         for (const auto &[dir, options] : folders)
@@ -459,7 +547,7 @@ void Settings::save() noexcept
             out << "[Folder " << EncodeKey(dir) << "]\n";
 
             if (options.alwaysOpen != FolderOptions::View::Any)
-                out << "AlwaysOpen=" << (options.alwaysOpen == FolderOptions::View::Icons ? "Icons" : "List") << '\n';
+                out << "AlwaysOpen=" << ViewName(options.alwaysOpen) << '\n';
 
             if (options.browse)
                 out << "Browse=true\n";
@@ -470,10 +558,17 @@ void Settings::save() noexcept
             if (options.list)
                 WriteListView(out, "List.", *options.list);
 
+            if (options.gallery)
+                WriteGalleryView(out, "Gallery.", *options.gallery);
+
             out << '\n';
         }
 
-        out << "[Windows]\nView=" << (listView ? "List" : "Grid") << '\n';
+        out << "[Windows]\nView=" << (view == FolderOptions::View::Icons ? "Grid" : ViewName(view)) << '\n';
+        out << "ColumnWidth=" << columnWidth << '\n';
+        out << "PreviewWidth=" << previewWidth << '\n';
+        out << "PathBar=" << Bool(pathBar) << '\n';
+        out << "StatusBar=" << Bool(statusBar) << '\n';
         if (listNameOffset)
             out << "NameOffset=" << *listNameOffset << '\n';
         out << "DateWidth=" << listColumns.date << '\n';

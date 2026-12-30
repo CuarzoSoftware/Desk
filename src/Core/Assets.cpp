@@ -1,4 +1,5 @@
 #include <Core/Assets.h>
+#include <Core/AppImage.h>
 #include <Core/Desk.h>
 #include <Core/Log.h>
 #include <Core/Thumbnails.h>
@@ -175,7 +176,12 @@ bool Assets::HasThumbnail(const std::string &mimeType) noexcept
 
 bool Assets::HasPreview(const std::string &mimeType) noexcept
 {
-    return HasThumbnail(mimeType) || (mimeType.starts_with("video/") && Thumbnails::CanMake(mimeType));
+    return HasThumbnail(mimeType) || HasLogo(mimeType) || (mimeType.starts_with("video/") && Thumbnails::CanMake(mimeType));
+}
+
+bool Assets::HasLogo(const std::string &mimeType) noexcept
+{
+    return AppImage::HasLogo(mimeType);
 }
 
 /* --------------------------------------- Thumbnails ---------------------------------------- */
@@ -218,6 +224,11 @@ std::shared_ptr<RImage> Assets::cachedThumbnail(const fs::path &path) const noex
     return it == m_thumbnails.end() ? nullptr : it->second.image;
 }
 
+std::shared_ptr<ABRequest> Assets::preview(const fs::path &path, Int32 pixels, ABRequest::Callback callback) noexcept
+{
+    return m_ab ? m_ab->thumbnailAsync(path, pixels, std::move(callback)) : nullptr;
+}
+
 void Assets::cancelThumbnail(const fs::path &path) noexcept
 {
     const auto it { m_requests.find(path.string()) };
@@ -234,7 +245,11 @@ void Assets::cancelThumbnail(const fs::path &path) noexcept
 
 void Assets::requestThumbnail(const std::string &path) noexcept
 {
-    if (IsVideo(m_requests[path].mimeType))
+    const std::string &mimeType { m_requests[path].mimeType };
+
+    if (HasLogo(mimeType))
+        lookUpLogo(path);
+    else if (IsVideo(mimeType))
         lookUpVideo(path);
     else
         decodeThumbnail(path, path);
@@ -247,7 +262,11 @@ void Assets::decodeThumbnail(const std::string &path, const fs::path &file) noex
 
     // Asked for again it goes first (the previous request is dropped once this one shares its work)
     ThumbnailRequest &request { m_requests[path] };
-    auto decoding { m_ab->thumbnailAsync(file, request.maxSize, [this, path](std::shared_ptr<RImage> image, ABError){ thumbnailDone(path, std::move(image)); }) };
+    auto done = [this, path](std::shared_ptr<RImage> image, ABError){ thumbnailDone(path, std::move(image)); };
+
+    // Logos like the themed icons (they may be SVGs, and are drawn at the exact size they're shown at)
+    auto decoding { HasLogo(request.mimeType) ? m_ab->imageAsync(file, { request.maxSize, request.maxSize }, std::move(done)) :
+                                                m_ab->thumbnailAsync(file, request.maxSize, std::move(done)) };
     request.decoding = decoding;
 
     if (!decoding->image())
@@ -357,6 +376,42 @@ void Assets::videoMade(const std::string &path, Int32 maxSize, const fs::path &m
     }
 
     makeVideos();
+}
+
+/* ------------------------------------------ Logos ------------------------------------------ */
+
+void Assets::lookUpLogo(const std::string &path) noexcept
+{
+    ThumbnailRequest &request { m_requests[path] };
+
+    if (request.lookup)
+        m_worker->cancel(request.lookup);
+
+    request.lookup = m_worker->run([this, path]() -> CZWorker::Completion
+    {
+        // Another thread ("this" is only for the completion)
+        auto logo { AppImage::Logo(path) };
+
+        return [this, path, logo = std::move(logo)]
+        {
+            const auto it { m_requests.find(path) };
+
+            // Cancelled
+            if (it == m_requests.end() || !it->second.lookup)
+                return;
+
+            it->second.lookup = 0;
+
+            if (!logo)
+                return thumbnailDone(path, nullptr);
+
+            decodeThumbnail(path, *logo);
+
+            // The AssetBroker had it
+            if (!m_requests.contains(path))
+                onThumbnailReady.notify(path);
+        };
+    });
 }
 
 void Assets::pruneThumbnails() noexcept

@@ -71,10 +71,14 @@ public:
 
     /**
      * @brief Whether files of this type get a preview instead of an icon: pictures (see
-     *        HasThumbnail()), and videos if a thumbnailer for them is installed (their first frames,
-     *        see Thumbnails).
+     *        HasThumbnail()), videos if a thumbnailer for them is installed (their first frames,
+     *        see Thumbnails), and AppImages (see HasLogo()).
      */
     static bool HasPreview(const std::string &mimeType) noexcept;
+
+    /// Whether the preview of files of this type is the logo of an app (see AppImage): shown like an
+    /// icon, also where previews are off.
+    static bool HasLogo(const std::string &mimeType) noexcept;
 
     /**
      * @brief The thumbnail of a picture (or another file with a preview, see HasPreview(): pass
@@ -96,6 +100,14 @@ public:
     /// A request of thumbnail() not needed anymore (e.g. its cell scrolled out of view and shows
     /// another file). Decoded anyway if others still wait for it.
     void cancelThumbnail(const std::filesystem::path &path) noexcept;
+
+    /**
+     * @brief A picture (see HasThumbnail()) as large as @p pixels, e.g. the one a gallery shows.
+     *
+     * Unlike thumbnail()'s it isn't remembered here: it goes with its request (they're big, and many
+     * may be looked at in a row).
+     */
+    std::shared_ptr<ABRequest> preview(const std::filesystem::path &path, Int32 pixels, ABRequest::Callback callback) noexcept;
 
     /// Drops thumbnails of files that changed or no longer exist.
     void pruneThumbnails() noexcept;
@@ -153,7 +165,7 @@ private:
 
     // A thumbnail not ready yet. A picture's is decoded right away. A video's: looked for in the
     // shared cache (m_worker), else made by a thumbnailer (m_videos until it's its turn, then
-    // m_making), and then decoded like a picture
+    // m_making), and then decoded like a picture. An AppImage's logo: read from it (m_worker)
     struct ThumbnailRequest
     {
         std::string mimeType;
@@ -168,6 +180,7 @@ private:
     void decodeThumbnail(const std::string &path, const std::filesystem::path &file) noexcept;
     void thumbnailDone(const std::string &path, std::shared_ptr<RImage> image) noexcept;
     void lookUpVideo(const std::string &path) noexcept;
+    void lookUpLogo(const std::string &path) noexcept;
     void makeVideos() noexcept;
     void videoMade(const std::string &path, Int32 maxSize, const std::filesystem::path &made) noexcept;
 

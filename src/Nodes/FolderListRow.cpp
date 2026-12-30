@@ -49,6 +49,25 @@ FolderListRow::FolderListRow(AKNode *parent) noexcept :
     name.setTruncates(true);
     name.layout().setFlexShrink(1.f);
 
+    arrow.setPassive();
+    arrow.setVisible(false);
+    arrow.layout().setPositionType(YGPositionTypeAbsolute);
+    arrow.layout().setPosition(YGEdgeRight, 2.f);
+
+    updateColors();
+}
+
+void FolderListRow::setArrow(bool shown) noexcept
+{
+    arrow.setVisible(shown);
+}
+
+void FolderListRow::setEmphasized(bool emphasized) noexcept
+{
+    if (m_emphasized == emphasized)
+        return;
+
+    m_emphasized = emphasized;
     updateColors();
 }
 
@@ -72,6 +91,7 @@ void FolderListRow::setOptions(const ListViewOptions &options) noexcept
         return;
 
     m_options = options;
+    icon.setVisible(options.iconSize > 0);
     icon.layout().setWidth(options.iconSize);
     icon.layout().setHeight(options.iconSize);
 
@@ -93,14 +113,7 @@ void FolderListRow::updateTexts() noexcept
     date.setText(Desk::FormatDate(m_entry.modified, m_options.relativeDates));
     const bool folder { m_entry.kind == DeskEntry::Kind::Volume || m_entry.mimeType == "inode/directory" };
     size.setText(folder && !m_entry.sized ? "--" : Desk::FormatBytes(m_entry.size));
-
-    // Capitalized, like Finder's (descriptions may start in lowercase, e.g. in Spanish)
-    std::string kindName { m_entry.kindName.empty() ? (folder ? "Folder" : "Document") : m_entry.kindName };
-
-    if (!kindName.empty() && kindName.front() >= 'a' && kindName.front() <= 'z')
-        kindName.front() = char(kindName.front() - 'a' + 'A');
-
-    kind.setText(kindName);
+    kind.setText(m_entry.kindTitle());
 }
 
 void FolderListRow::updateImage() noexcept
@@ -176,7 +189,7 @@ void FolderListRow::setDropTarget(bool target) noexcept
 void FolderListRow::updateColors() noexcept
 {
     const bool highlighted { m_selected || m_dropTarget };
-    const bool emphasized { highlighted && activated() };
+    const bool emphasized { highlighted && m_emphasized && activated() };
 
     // Like Finder: the accent color while the window is active, gray otherwise
     if (!highlighted)
@@ -187,6 +200,7 @@ void FolderListRow::updateColors() noexcept
         setBackgroundColor(AKTheme::UnemphasizedSelectedContentBackground);
 
     name.setTextColor(emphasized ? AKTheme::White : AKTheme::Label);
+    arrow.setColor(emphasized ? AKTheme::White : AKTheme::SecondaryLabel);
 
     for (AKText *text : { &date, &size, &kind })
         text->setTextColor(emphasized ? AKTheme::White : AKTheme::SecondaryLabel);

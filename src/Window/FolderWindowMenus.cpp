@@ -6,6 +6,7 @@
 #include <Core/Desk.h>
 #include <Core/Archiver.h>
 #include <algorithm>
+#include <tuple>
 
 namespace fs = std::filesystem;
 
@@ -16,7 +17,8 @@ namespace fs = std::filesystem;
  * - File: New Window, New Folder, Open, Open in New Window, Get Info, Find, Expand, Compress, Compress As…,
  *   Rename, Move to Trash, Close Window
  * - Edit: Cut, Copy, Paste (files, see Desk::copyFiles()), Select All (Undo and Redo disabled)
- * - View: as Icons / as List, Sort By (Name, Date Modified, Size, Kind), Show Hidden Files, Show View Options
+ * - View: as Icons / as List / as Columns / as Gallery, Sort By (Name, Date Modified, Size, Kind), Show Hidden Files,
+ *   Show Path Bar, Show Status Bar, Show View Options
  * - Go: Back, Forward, Enclosing Folder, the user folders and Computer
  *
  * A file chooser's only have what the dialog does: File (Open or Save, New Folder, Cancel), Edit
@@ -37,10 +39,20 @@ void FolderWindow::addViewAndGo(std::vector<MCommands::Menu> &menus) noexcept
 
     /* View */
 
-    commands.add("icons", "as Icons", "⌃1", [this]{ setListView(false); }, {}, [this]{ return !m_listView; });
-    commands.add("list", "as List", "⌃2", [this]{ setListView(true); }, {}, [this]{ return m_listView; });
+    MCommands::Menu view { "View", {} };
+
+    for (const auto &[id, title, shortcut, shown] : { std::tuple { "icons", "as Icons", "⌃1", View::Icons }, std::tuple { "list", "as List", "⌃2", View::List },
+                                                      std::tuple { "columns", "as Columns", "⌃3", View::Columns }, std::tuple { "gallery", "as Gallery", "⌃4", View::Gallery } })
+    {
+        if (picker() && shown != View::Icons && shown != View::List)
+            continue;
+
+        commands.add(id, title, shortcut, [this, shown]{ setView(shown); }, {}, [this, shown]{ return m_view == shown; });
+        view.items.emplace_back(id);
+    }
+
     commands.add("hidden", "Show Hidden Files", "⌃H", [this]{ setShowsHidden(!m_showsHidden); }, {}, [this]{ return m_showsHidden; });
-    MCommands::Menu view { "View", { "icons", "list", "-", ">Sort By" } };
+    view.items.insert(view.items.end(), { "-", ">Sort By" });
 
     for (const auto &[title, column] : { std::pair { "Name", SortColumn::Name }, std::pair { "Date Modified", SortColumn::Date },
                                          std::pair { "Size", SortColumn::Size }, std::pair { "Kind", SortColumn::Kind } })
@@ -55,6 +67,21 @@ void FolderWindow::addViewAndGo(std::vector<MCommands::Menu> &menus) noexcept
 
     if (!picker())
     {
+        // In every window
+        for (const auto &[id, title, shortcut, shown] : { std::tuple { "path-bar", "Show Path Bar", "⌃⌥P", &Settings::pathBar },
+                                                          std::tuple { "status-bar", "Show Status Bar", "⌃/", &Settings::statusBar } })
+        {
+            commands.add(id, title, shortcut, [shown]{
+                auto *desk { GetDesk() };
+                desk->settings.*shown = !(desk->settings.*shown);
+                desk->saveSettings();
+
+                for (const auto &window : desk->windows())
+                    window->showBars();
+            }, {}, [shown]{ return GetDesk()->settings.*shown; });
+            view.items.emplace_back(id);
+        }
+
         commands.add("view-options", "Show View Options", "⌃J", [this]{ GetDesk()->toggleViewOptions(this); }, {}, []{ return GetDesk()->showsViewOptions(); });
         view.items.insert(view.items.end(), { "-", "view-options" });
     }
@@ -94,12 +121,11 @@ void FolderWindow::makeMenus() noexcept
     } };
     const auto folder { [this]{
         const auto entries { selectedEntries() };
-        return entries.size() == 1 && (entries.front()->kind == DeskEntry::Kind::Volume ||
-                                       (!entries.front()->launcher && entries.front()->mimeType == "inode/directory"));
+        return entries.size() == 1 && entries.front()->isFolder();
     } };
     const auto never { []{ return false; } };
 
-    commands.add("new-window", "New Window", "⌃N", [this]{ GetDesk()->openFolder(m_dir, true); });
+    commands.add("new-window", "New Window", "⌃N", [this]{ GetDesk()->openFolder(this->folder(), true); });
     commands.add("new-folder", "New Folder", "⌃⇧N", [this]{ newFolder(); });
     commands.add("open", "Open", "⌃O", [this]{ openSelection(); }, any);
     commands.add("open-new-window", "Open in New Window", "", [this]{ openSelection(true); }, folder);

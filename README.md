@@ -30,6 +30,8 @@ Desktop for Cuarzo OS, built on Marco (Wayland layer shell). It has three jobs:
   `mimeapps.list` and the installed apps' MIME types. For example, a photo opens in the photo viewer.
 - Drag icons to another cell to move them. Positions are remembered. Drag them onto other apps to
   hand them the files.
+- AppImages show the logo of their app (it needs `unsquashfs`), and open like any other app. The
+  first time, if the file isn't allowed to run yet, Desk asks before opening it.
 - Drop a picture of a web page on the desktop, a folder or a folder window to save it there as a file. It works with
   Voyager, Chromium and other apps that offer the picture itself.
 - Right click an icon for Open, Open With, Set Desktop Picture, Move to Trash or Eject. Folders and
@@ -65,6 +67,31 @@ Folders and disks opened from the desktop, the dock's Desk tile or the Go menu o
 - The window follows the folder's changes. If the folder goes away (deleted, its disk ejected), it
   shows the closest folder that still exists.
 
+### Views
+
+The toolbar's pop-up button, the **View** menu or ⌃1 to ⌃4 choose how a window shows its files. New
+windows open in the last one chosen.
+
+- **Icons** and **List**.
+- **Columns:** the folder you select opens in the next column, and a file shows a preview with its
+  details. ← and → go from column to column.
+  - Drag the line between two columns to resize the left one, or hold Alt to resize all of them.
+  - Double click the line to fit the longest name. Right click it for the same with all the columns.
+  - Drop files in any column, or in a folder of it.
+  - Searching shows the matches as a list.
+- **Gallery:** the selected file, large, over a strip with the thumbnails of the others, and its
+  details at the right. ← and → go through them.
+  - Drag the line before the details to resize them, or double click it for the default width.
+
+File choosers only have icons and the list.
+
+Below the files, in every view:
+
+- **Path bar:** the route from the disk to the folder, and the file selected. Click a folder
+  to go to it, right click it for its menu, or drop files into it. Show or hide it with ⌃⌥P.
+- **Status bar:** how many items there are, how many are selected, and the space available. Show or
+  hide it with ⌃/.
+
 ## View Options
 
 ⌃J (Ctrl+J), **View > Show View Options** or the right click menu shows how the files are shown, like
@@ -76,7 +103,10 @@ Finder's. It follows the window you're on, and changes are seen right away.
 - **Folders as icons** have the same ones and a background: a color or a picture.
 - **Folders as a list:** icon and text sizes, the columns shown, relative dates, folder sizes
   (**Calculate all sizes**) and previews.
-- **Always open in icon/list view** keeps a folder in that view. **Browse in** does it for the
+- **Folders as columns:** sort order, text size, icons, previews and the preview column. They're the
+  same for every folder.
+- **Folders as a gallery:** sort order, thumbnail size, previews, file names and the preview column.
+- **Always open in icon/list/column/gallery view** keeps a folder in that view. **Browse in** does it for the
   folders in it too.
 
 What you change is only for that folder. **Use as Defaults** makes it the options of every folder
@@ -167,8 +197,8 @@ Size=64
   - `Fill` stretches the picture.
 - `Color` is the background color. It also shows around a `Contain` picture.
 
-The options of **View Options** are in `[Icons]` (the desktop), `[IconView]` and `[ListView]` (the
-defaults of folder windows) and a `[Folder …]` section for each folder with its own.
+The options of **View Options** are in `[Icons]` (the desktop), `[IconView]`, `[ListView]` and
+`[GalleryView]` (the defaults of folder windows), `[ColumnView]` (every folder's) and a `[Folder …]` section for each folder with its own.
 
 The `[Positions]` section holds the cells of the icons you moved. Desk writes it.
 

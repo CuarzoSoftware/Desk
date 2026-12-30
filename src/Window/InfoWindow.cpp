@@ -488,11 +488,11 @@ void InfoWindow::updateImages() noexcept
     m_waitingIcon = !themed;
     icon.setImage(thumbnail ? thumbnail : themed, true);
 
-    if (thumbnail)
+    if (thumbnail && !Assets::HasLogo(m_entry.mimeType))
         previewImage.setImage(thumbnail);
-    else if (themed)
+    else if (thumbnail || themed)
         // Rendered for the size it's drawn at
-        previewImage.setAsyncImageProvider(ABCore::AsyncSizedProvider(themed), true);
+        previewImage.setAsyncImageProvider(ABCore::AsyncSizedProvider(thumbnail ? thumbnail : themed), true);
     else
         previewImage.setImage(nullptr);
 

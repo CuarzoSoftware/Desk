@@ -616,3 +616,13 @@ int Thumbnails::Running() noexcept
 {
     return int(s_jobs.size());
 }
+
+std::string Thumbnails::CacheName(const fs::path &path) noexcept
+{
+    return Md5Hex(FileUri(path));
+}
+
+bool Thumbnails::IsInstalled(const std::string &program) noexcept
+{
+    return Executable(program);
+}

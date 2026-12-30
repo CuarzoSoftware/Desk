@@ -12,7 +12,8 @@
 /*
  * How files are shown, chosen in the View Options window (see ViewOptionsWindow), like Finder's:
  * the desktop has its own options (IconOptions), folder windows have those of each view
- * (IconViewOptions and ListViewOptions): the defaults, or a folder's own (see Settings).
+ * (IconViewOptions, ListViewOptions and GalleryViewOptions): the defaults, or a folder's own (see
+ * Settings). ColumnViewOptions are the same for every folder: several are shown at once.
  */
 
 /// What a folder window's files are sorted by (the list's columns too).
@@ -27,6 +28,7 @@ struct IconOptions
     bool labelRight { false }; ///< The name at the right of the icon (false: below it)
     bool itemInfo { false };   ///< A line below the name: a folder's items, a picture's size... (see ItemDetails)
     bool preview { true };     ///< Pictures and videos show a thumbnail instead of their type's icon
+    bool label { true };       ///< Their name is shown (only the gallery's thumbnails may not, see GalleryViewOptions)
 
     bool operator==(const IconOptions &) const = default;
 
@@ -50,6 +52,9 @@ struct IconOptions
     SkISize cell(Int32 narrower = 0) const noexcept
     {
         const Int32 box { iconBox() };
+
+        if (!label)
+            return { box, box };
 
         if (labelRight)
             return { box + DESK_LABEL_GAP + Int32(std::lround(textSize * 9.5f)), std::max(box, labelHeight()) };
@@ -116,15 +121,76 @@ struct ListViewOptions
     }
 };
 
+/// Folder windows, as columns.
+struct ColumnViewOptions
+{
+    Int32 textSize { DESK_LIST_FONT_SIZE };
+    bool icons { true };         ///< Shown before the names
+    bool preview { true };       ///< Thumbnails, see IconOptions::preview
+    bool previewColumn { true }; ///< The file selected is shown in the last column
+
+    DeskSortColumn sort { DeskSortColumn::Name };
+    bool ascending { true };
+
+    bool operator==(const ColumnViewOptions &) const = default;
+
+    /// Those of its rows: like the list's, only with the names.
+    ListViewOptions rows() const noexcept
+    {
+        ListViewOptions rows;
+        rows.iconSize = icons ? DESK_LIST_ICON_SIZE : 0;
+        rows.textSize = textSize;
+        rows.dateColumn = rows.sizeColumn = rows.kindColumn = false;
+        rows.preview = preview;
+        return rows;
+    }
+
+    Int32 rowHeight() const noexcept
+    {
+        return DESK_COLUMN_ROW_HEIGHT + IconOptions::LineHeight(textSize) - IconOptions::LineHeight(DESK_LIST_FONT_SIZE);
+    }
+};
+
+/// Folder windows, as a gallery.
+struct GalleryViewOptions
+{
+    Int32 thumbnailSize { DESK_GALLERY_THUMBNAIL_SIZE };
+    bool preview { true };     ///< Thumbnails, see IconOptions::preview
+    bool previewPane { true }; ///< The details of the file shown, at the right
+    bool names { true };       ///< Below the thumbnails
+
+    DeskSortColumn sort { DeskSortColumn::Name };
+    bool ascending { true };
+
+    bool operator==(const GalleryViewOptions &) const = default;
+
+    /// Those of its thumbnails: like the icon view's.
+    IconViewOptions thumbnails() const noexcept
+    {
+        IconViewOptions icons;
+        icons.iconSize = thumbnailSize;
+        icons.textSize = DESK_GALLERY_TEXT_SIZE;
+
+        // Without names, only as wide as the thumbnails
+        if (!names)
+            icons.gridSpacing = 0;
+
+        icons.preview = preview;
+        icons.label = names;
+        return icons;
+    }
+};
+
 /// What was chosen for a folder: the views without their own options use the defaults.
 struct FolderOptions
 {
-    enum class View { Any, Icons, List };
+    enum class View { Any, Icons, List, Columns, Gallery };
 
     View alwaysOpen { View::Any }; ///< The view it's always shown in (Any: the window's)
     bool browse { false };         ///< And the folders in it too
     std::optional<IconViewOptions> icons;
     std::optional<ListViewOptions> list;
+    std::optional<GalleryViewOptions> gallery;
 
     bool operator==(const FolderOptions &) const = default;
     bool empty() const noexcept { return *this == FolderOptions {}; }

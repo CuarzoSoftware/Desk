@@ -118,6 +118,15 @@ public:
     /// How the files of folder windows are shown in each view, unless the folder has its own (see folders).
     IconViewOptions iconView;
     ListViewOptions listOptions;
+    GalleryViewOptions galleryView;
+
+    /// At the bottom of the folder windows: the route to the folder, and its items and free space.
+    bool pathBar { true }, statusBar { true };
+
+    /// As columns: every folder's.
+    ColumnViewOptions columnView;
+    Int32 columnWidth { DESK_COLUMN_WIDTH }; ///< Of the new columns: the one all were resized to last
+    Int32 previewWidth { DESK_PREVIEW_WIDTH }; ///< Of the gallery's preview pane
 
     /// The folders with options of their own, by path (see FolderWindow::Normalized()).
     std::map<std::string, FolderOptions> folders;
@@ -131,8 +140,8 @@ public:
 
     SortBy sortBy { SortBy::Custom };
 
-    /// How folder windows show the files: icons (a grid) or a list. The last one chosen.
-    bool listView { false };
+    /// How folder windows show the files. The last one chosen (never Any).
+    FolderOptions::View view { FolderOptions::View::Icons };
 
     /**
      * @brief The list view's columns (resized from its header), shared by every window.

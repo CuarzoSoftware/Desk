@@ -75,6 +75,7 @@ void FolderItem::applyOptions() noexcept
     iconBox.layout().setMargin(YGEdgeRight, m_options.labelRight ? DESK_LABEL_GAP : 0.f);
     icon.layout().setWidth(m_options.iconSize);
     icon.layout().setHeight(m_options.iconSize);
+    label.setVisible(m_options.label);
     label.setOptions(m_options);
     label.setWidth(m_options.labelWidth(cell));
     label.setBackdrop(BackdropOf(m_options));
@@ -161,6 +162,9 @@ bool FolderItem::contains(const SkPoint &pos) const noexcept
 
 bool FolderItem::nameContains(const SkPoint &pos) const noexcept
 {
+    if (!m_options.label)
+        return false;
+
     SkRect text { label.textBounds() };
     text.offset(label.worldRect().x(), label.worldRect().y());
     return text.contains(pos.x(), pos.y());

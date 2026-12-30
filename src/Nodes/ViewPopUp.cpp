@@ -1,8 +1,10 @@
 #include <Nodes/ViewPopUp.h>
 #include <CZ/AK/AKTheme.h>
+#include <algorithm>
+#include <iterator>
 
 ViewPopUp::ViewPopUp(AKNode *parent) noexcept :
-    MPopUpButton({ "Grid", "List" }, parent)
+    MPopUpButton({ "Grid", "List", "Columns", "Gallery" }, parent)
 {
     // The icon in place of the text
     label.setVisible(false);
@@ -13,14 +15,21 @@ ViewPopUp::ViewPopUp(AKNode *parent) noexcept :
     updateIcon();
 }
 
-void ViewPopUp::setListView(bool list) noexcept
+void ViewPopUp::setBasic() noexcept
 {
-    setSelectedIndex(list ? 1 : 0);
+    setItems({ "Grid", "List" }, std::min<size_t>(selectedIndex(), 1));
+    updateIcon();
+}
+
+void ViewPopUp::setView(View view) noexcept
+{
+    setSelectedIndex(size_t(view) - size_t(View::Icons));
     updateIcon();
 }
 
 void ViewPopUp::updateIcon() noexcept
 {
+    static constexpr const char *Icons[] { "grid_view", "view_list", "view_column", "video_label" };
     icon.setColor(AKTheme::SecondaryLabel);
-    icon.setIconFromName(selectedIndex() == 1 ? "view_list" : "grid_view");
+    icon.setIconFromName(Icons[std::min(selectedIndex(), std::size(Icons) - 1)]);
 }

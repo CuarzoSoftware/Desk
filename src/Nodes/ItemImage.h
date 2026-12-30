@@ -25,7 +25,7 @@ public:
     /// (nullptr while that one is being loaded too).
     std::shared_ptr<CZ::RImage> get(const DeskEntry &entry, Int32 size, bool preview) noexcept;
 
-    /// Whether the last one returned is a thumbnail.
+    /// Whether the last one returned is a thumbnail (not the logo of an app, shown like an icon).
     bool isThumbnail() const noexcept { return m_isThumbnail; }
 
 private:

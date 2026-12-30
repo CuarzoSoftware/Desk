@@ -44,7 +44,18 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
     content.back.onClick.subscribe(this, [this](const auto &){ goBack(); });
     content.forward.onClick.subscribe(this, [this](const auto &){ goForward(); });
 
-    m_rescanTimer.setCallback([this](CZTimer*){ rescan(); });
+    m_rescanTimer.setCallback([this](CZTimer*){ rescanChanged(); });
+    m_syncTimer.setCallback([this](CZTimer*){ syncSelection(); });
+    m_barsTimer.setCallback([this](CZTimer*){ updateBars(); });
+    showBars();
+    m_childTimer.setCallback([this](CZTimer*){
+        if (Column *child { content.columns.child() }; child && child->stale)
+        {
+            child->stale = false;
+            child->entries.clear();
+            child->list.setItemCount(0);
+        }
+    });
     m_staleTimer.setCallback([this](CZTimer*){ clearStale(); });
     m_bandScrollTimer.setCallback([this](CZTimer*){ bandAutoScroll(); });
     content.selectionBox.setWindowColors();
@@ -53,7 +64,10 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
     m_searchTimer.setCallback([this](CZTimer*){ searchFor(content.searchField.text()); });
 
     if (picker())
+    {
         content.searchField.setVisible(false);
+        content.viewSwitch.setBasic();
+    }
     else
     {
         // Typing: searched once it pauses. Cleared: the folder's files right away
@@ -126,7 +140,7 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
     }
 
     // Scrolled: the name being edited and the rubber band follow
-    for (AKGridView *v : { static_cast<AKGridView*>(&content.grid), static_cast<AKGridView*>(&content.list) })
+    for (AKGridView *v : { &content.grid, static_cast<AKGridView*>(&content.list), &content.gallery.strip })
         v->onOffsetChanged.subscribe(this, [this]{
             placeRename();
 
@@ -141,23 +155,26 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
         content.listHeader.layout().setPosition(YGEdgeLeft, content.list.offsetX());
     });
 
-    // The icons: cells bound to the files in view
-    content.grid.makeCell = [this]{ return std::make_unique<FolderItem>(m_icons); };
-    content.grid.bindCell = [this](AKNode &cell, size_t index){
-        auto &item { static_cast<FolderItem&>(cell) };
-        item.setOptions(m_icons);
-        item.setEntry(m_entries[index]);
-        item.setSelected(isSelected(index));
+    // The icons and the gallery's thumbnails: cells bound to the files in view
+    for (AKGridView *v : { &content.grid, &content.gallery.strip })
+    {
+        v->makeCell = [this]{ return std::make_unique<FolderItem>(itemOptions()); };
+        v->bindCell = [this](AKNode &cell, size_t index){
+            auto &item { static_cast<FolderItem&>(cell) };
+            item.setOptions(itemOptions());
+            item.setEntry(m_entries[index]);
+            item.setSelected(isSelected(index));
 
-        // Dragged (see startDrag()) or a drop target
-        const std::string &key { m_entries[index].key };
-        item.setDimmed(m_dragKeys.contains(key));
-        item.setDropTarget(key == m_dropTargetKey);
+            // Dragged (see startDrag()) or a drop target
+            const std::string &key { m_entries[index].key };
+            item.setDimmed(m_dragKeys.contains(key));
+            item.setDropTarget(m_entries[index].path == m_dropTarget);
 
-        // Its name being edited: the field is over it (see renameSelection())
-        const auto &field { content.gridRenameField };
-        item.label.setOpacity(field.active() && field.key() == key ? 0.f : 1.f);
-    };
+            // Its name being edited: the field is over it (see renameSelection())
+            const auto &field { content.gridRenameField };
+            item.label.setOpacity(field.active() && field.key() == key ? 0.f : 1.f);
+        };
+    }
 
     // The rows: cells bound to the files in view
     content.list.makeCell = []{ return std::make_unique<FolderListRow>(); };
@@ -168,10 +185,31 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
         row.setEntry(m_entries[index]);
         row.setSelected(isSelected(index));
         row.setDimmed(m_dragKeys.contains(m_entries[index].key));
-        row.setDropTarget(m_entries[index].key == m_dropTargetKey);
+        row.setDropTarget(m_entries[index].path == m_dropTarget);
     };
 
-    content.viewSwitch.onSelected.subscribe(this, [this](size_t index){ setListView(index == 1); });
+    // The columns' rows
+    content.columns.entriesOf = [this](const Column &column) -> const std::vector<DeskEntry>& {
+        return isActive(column) ? m_entries : column.entries;
+    };
+    content.columns.bindRow = [this](const Column &column, FolderListRow &row, size_t index){
+        const bool active { isActive(column) };
+        const DeskEntry &entry { (active ? m_entries : column.entries)[index] };
+        row.setEntry(entry);
+        row.setArrow(entry.isFolder());
+        row.setEmphasized(active);
+        row.setSelected((active ? m_selected : column.selected).contains(entry.key));
+        row.setDimmed(m_dragKeys.contains(entry.key) && active);
+        row.setDropTarget(entry.path == m_dropTarget);
+    };
+    content.columns.onOffsetChanged.subscribe(this, [this]{ placeRename(); });
+    content.columns.onResized.subscribe(this, [this]{ placeRename(); });
+    content.columns.onAllResized.subscribe(this, [](Int32 width){
+        GetDesk()->settings.columnWidth = width;
+        GetDesk()->saveSettings();
+    });
+
+    content.viewSwitch.onSelected.subscribe(this, [this](size_t index){ setView(ViewPopUp::ViewAt(index)); });
     content.emptyTrash.onClick.subscribe(this, [this](const auto &){ askEmptyTrash(); });
 
     auto *desk { GetDesk() };
@@ -205,11 +243,17 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
     });
 
     // How the files are shown: the view chosen last (a folder may have its own), with the options
-    // of the folder. A file chooser's are always the original ones
-    m_windowListView = m_listView = desk->settings.listView;
+    // of the folder. A file chooser's are always the original ones (and only icons or a list)
+    m_windowView = desk->settings.view;
+
+    if (picker())
+        m_windowView = m_windowView == View::Icons || m_windowView == View::Gallery ? View::Icons : View::List;
+
     applyIcons(m_icons, true);
     applyList(m_list, true);
-    showView(m_listView);
+    applyColumnView(m_columnOptions, true);
+    applyGallery(m_gallery, true);
+    showView(m_windowView);
     applySort();
     m_sizesTimer.setCallback([this](CZTimer*){
         if (m_sortColumn != SortColumn::Size || m_stale)
@@ -240,7 +284,24 @@ FolderWindow::FolderWindow(const fs::path &dir, Mode mode) noexcept : m_mode(mod
         m_inotifySource = CZEventSource::Make(m_inotify, EPOLLIN, CZOwn::Own, [this](int fd, UInt32, CZEventSource*){
             alignas(inotify_event) char buf[4096];
 
-            while (read(fd, buf, sizeof(buf)) > 0) {}
+            // Which of the folders shown (see watch())
+            for (ssize_t size; (size = read(fd, buf, sizeof(buf))) > 0;)
+                for (const char *at { buf }; at < buf + size;)
+                {
+                    const auto *event { reinterpret_cast<const inotify_event*>(at) };
+                    at += sizeof(inotify_event) + event->len;
+
+                    if (const auto it { m_watches.find(event->wd) }; it != m_watches.end())
+                    {
+                        m_changed.insert(it->second.string());
+
+                        if (event->mask & IN_IGNORED)
+                            m_watches.erase(it);
+                    }
+                }
+
+            if (m_changed.empty())
+                return;
 
             // Bursts (e.g. copying many files) are coalesced
             m_rescanTimer.start(DESK_RESCAN_DELAY_MS);
@@ -299,7 +360,7 @@ FolderWindow::Content::Content(AKNode *parent) noexcept : AKSolidColor(AKTheme::
     title.setTruncates(true); // "Very long folder na…" when the toolbar is narrow
     title.setPassive();
 
-    // At the right (like Finder's): Empty (the trash only), then Grid or List
+    // At the right (like Finder's): Empty (the trash only), then the view
     toolbarSpacer.setPassive();
     toolbarSpacer.layout().setFlex(1.f);
     emptyTrash.setStyle(AKButton::Style::Destructive);
@@ -341,6 +402,10 @@ FolderWindow::Content::Content(AKNode *parent) noexcept : AKSolidColor(AKTheme::
     list.setRowBackground(AKTheme::WindowBackground);
     list.setRowColors(std::pair { AKTheme::WindowBackground, CZAdaptiveColor(0xFFF4F5F5, 0xFF262626) });
 
+    columns.layout().setFlex(1.f);
+    columns.setVisible(false);
+    gallery.setVisible(false);
+
     separator.enableDiminishOpacityOnInactive(true);
 
     // The toolbar's area, over everything else (added last): its shadow falls on the icons
@@ -370,17 +435,25 @@ void FolderWindow::select(const std::string &name) noexcept
     if (name.empty())
         return;
 
+    activateChild(); // In the folder shown
+
     if (const auto index { indexOf(name) })
         selectOnly(index);
     else if (m_scanId)
         m_selectWhenLoaded = name; // Still reading the folder
 }
 
-void FolderWindow::go(const fs::path &requested) noexcept
+const fs::path &FolderWindow::folder() const noexcept
+{
+    const Column *child { m_view == View::Columns && !m_stale ? content.columns.child() : nullptr };
+    return child ? child->dir : m_dir;
+}
+
+void FolderWindow::go(const fs::path &requested, bool inside) noexcept
 {
     const fs::path dir { Normalized(requested) };
 
-    if (dir == m_dir)
+    if (dir == folder())
         return;
 
     std::error_code ec;
@@ -388,13 +461,13 @@ void FolderWindow::go(const fs::path &requested) noexcept
     if (!fs::is_directory(dir, ec))
     {
         // E.g. a favorite that was deleted meanwhile
-        sidebar.setCurrentFolder(m_dir);
+        sidebar.setCurrentFolder(folder());
         return;
     }
 
-    m_backStack.push_back(m_dir);
+    m_backStack.push_back(place());
     m_forwardStack.clear();
-    navigate(dir);
+    navigate(dir, {}, inside ? m_columnRoot : fs::path {});
     updateNavigation();
 }
 
@@ -403,12 +476,12 @@ void FolderWindow::goBack() noexcept
     if (m_backStack.empty())
         return;
 
-    const fs::path dir { m_backStack.back() };
+    const Place to { m_backStack.back() }, from { place() };
     m_backStack.pop_back();
-    m_forwardStack.push_back(m_dir);
+    m_forwardStack.push_back(from);
 
     // The folder we come from selected (like Finder)
-    navigate(dir, m_dir.parent_path() == dir ? m_dir.filename().string() : std::string {});
+    navigate(to.dir, from.dir.parent_path() == to.dir ? from.dir.filename().string() : std::string {}, to.root);
     updateNavigation();
 }
 
@@ -417,26 +490,39 @@ void FolderWindow::goForward() noexcept
     if (m_forwardStack.empty())
         return;
 
-    const fs::path dir { m_forwardStack.back() };
+    const Place to { m_forwardStack.back() };
     m_forwardStack.pop_back();
-    m_backStack.push_back(m_dir);
-    navigate(dir);
+    m_backStack.push_back(place());
+    navigate(to.dir, {}, to.root);
     updateNavigation();
 }
 
 void FolderWindow::goUp() noexcept
 {
+    // The previous column, if there's one
+    if (m_view == View::Columns && !m_stale && content.columns.active() > 0)
+    {
+        activateColumn(content.columns.active() - 1);
+        return;
+    }
+
     if (!m_dir.has_parent_path() || m_dir.parent_path() == m_dir)
         return;
 
     const std::string from { m_dir.filename().string() };
-    m_backStack.push_back(m_dir);
+    m_backStack.push_back(place());
     m_forwardStack.clear();
-    navigate(m_dir.parent_path(), from);
+    navigate(m_dir.parent_path(), from, m_columnRoot);
     updateNavigation();
 }
 
-void FolderWindow::navigate(const fs::path &requested, const std::string &select) noexcept
+// Whether @p dir is @p root or it's inside of it
+static bool IsInside(const fs::path &dir, const fs::path &root) noexcept
+{
+    return !root.empty() && std::mismatch(root.begin(), root.end(), dir.begin(), dir.end()).first == root.end();
+}
+
+void FolderWindow::navigate(const fs::path &requested, const std::string &select, const fs::path &root) noexcept
 {
     const fs::path dir { Normalized(requested) };
     content.gridRenameField.cancel();
@@ -445,10 +531,14 @@ void FolderWindow::navigate(const fs::path &requested, const std::string &select
     stopSearch(); // Within the folder shown
     m_renameTimer.stop();
     m_renameCandidate.clear();
-    m_dir = dir;
-    m_lastClickMs = 0;
 
-    updateTitle();
+    // As columns, it may stay before the new one's
+    if (m_view == View::Columns && !m_stale)
+        content.columns.activeColumn().entries = m_entries;
+
+    m_dir = dir;
+    m_columnRoot = IsInside(dir, root) ? root : dir;
+    m_lastClickMs = 0;
     content.emptyTrash.setVisible(!picker() && showsTrash());
     content.emptyTrash.setEnabled(false); // Until it's read (see showEntries())
     sidebar.setCurrentFolder(dir);
@@ -456,13 +546,18 @@ void FolderWindow::navigate(const fs::path &requested, const std::string &select
     // A new folder: the previous one's files stay in view until it's read (see m_stale), unselected
     forgetSelection();
     m_selectWhenLoaded = select;
-    m_renameWhenLoaded = false;
+    m_renameWhenLoaded = m_selectFirstWhenLoaded = false;
+    m_galleryIndex = 0;
 
-    if (!m_entries.empty())
+    // The columns are the previous one's too
+    if (!m_entries.empty() || m_view == View::Columns)
     {
         m_stale = true;
         m_staleTimer.start(DESK_STALE_VIEW_MS);
     }
+
+    m_syncedDir = dir;
+    updateTitle();
 
     // Its own options, once the previous one's files aren't shown anymore
     if (!picker())
@@ -488,13 +583,18 @@ void FolderWindow::clearStale() noexcept
     view().setItemCount(0);
     view().setOffset(0.f, 0.f);
 
+    if (m_view == View::Columns)
+        ensureColumns(true);
+
+    restoreColumns();
+
     if (m_optionsPending)
         applyViewOptions();
 }
 
 void FolderWindow::updateTitle() noexcept
 {
-    const std::string name { GetDesk()->displayName(m_dir) };
+    const std::string name { GetDesk()->displayName(folder()) };
     const std::string title { searching() ? "Searching \u201C" + name + "\u201D" : name };
     setTitle(title);
     content.title.setText(title);
@@ -522,14 +622,48 @@ void FolderWindow::watch() noexcept
     if (m_inotify < 0)
         return;
 
-    if (m_watch >= 0)
-        inotify_rm_watch(m_inotify, m_watch);
+    std::unordered_set<std::string> dirs { m_dir.string() };
 
-    m_watch = inotify_add_watch(m_inotify, m_dir.c_str(),
-        IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF);
+    for (const auto &column : content.columns.columns())
+        dirs.insert(column->dir.string());
 
-    if (m_watch < 0)
-        Log(CZWarning, CZLN, "Can't watch {}: {}", m_dir.string(), strerror(errno));
+    std::erase_if(m_watches, [&](const auto &watch){
+        if (dirs.erase(watch.second.string()) > 0)
+            return false;
+
+        inotify_rm_watch(m_inotify, watch.first);
+        return true;
+    });
+
+    for (const std::string &dir : dirs)
+    {
+        if (dir.empty())
+            continue;
+
+        const Int32 watch { inotify_add_watch(m_inotify, dir.c_str(),
+            IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF) };
+
+        if (watch < 0)
+            Log(CZWarning, CZLN, "Can't watch {}: {}", dir, strerror(errno));
+        else
+            m_watches[watch] = dir;
+    }
+}
+
+void FolderWindow::rescanChanged() noexcept
+{
+    const auto changed { std::exchange(m_changed, {}) };
+
+    if (leaveIfGone())
+        return;
+
+    for (const auto &column : content.columns.columns())
+        if (!isActive(*column) && changed.contains(column->dir.string()))
+            scanColumn(*column);
+
+    // None: asked for by the window itself (e.g. after moving files to the trash)
+    if (changed.empty() || changed.contains(m_dir.string()))
+        rescan();
 }
 
 bool FolderWindow::leaveIfGone() noexcept
@@ -552,14 +686,17 @@ bool FolderWindow::leaveIfGone() noexcept
     // Its history may point to it too: forgotten
     m_backStack.clear();
     m_forwardStack.clear();
-    navigate(dir);
+    navigate(dir, {}, m_columnRoot);
     updateNavigation();
     return true;
 }
 
 void FolderWindow::rescan() noexcept
 {
-    m_rescanTimer.stop();
+    m_changed.erase(m_dir.string());
+
+    if (m_changed.empty())
+        m_rescanTimer.stop();
 
     if (leaveIfGone())
         return;
@@ -614,7 +751,12 @@ void FolderWindow::showEntries(std::vector<DeskEntry> &&entries) noexcept
         m_stale = false;
         m_staleTimer.stop();
         view().setOffset(0.f, 0.f);
+
+        if (m_view == View::Columns)
+            ensureColumns(true);
     }
+
+    restoreColumns();
 
     // Shown as it wants (the previous one's files gone first: nothing of them is laid out again)
     if (m_optionsPending)
@@ -646,6 +788,9 @@ void FolderWindow::showEntries(std::vector<DeskEntry> &&entries) noexcept
             renameSelection();
     }
 
+    if (std::exchange(m_selectFirstWhenLoaded, false) && m_selected.empty() && !m_entries.empty())
+        selectOnly(0);
+
     // The file being renamed may have moved (or be gone)
     placeRename();
 }
@@ -667,6 +812,16 @@ void FolderWindow::searchFor(const std::string &text) noexcept
         return;
 
     const bool wasSearching { searching() };
+
+    // From the columns: the last one's folder, as a list
+    if (m_view == View::Columns && !query.empty())
+    {
+        activateChild();
+        showView(View::List);
+        applySort();
+        m_columnsAfterSearch = true;
+    }
+
     m_search.reset();
     content.gridRenameField.cancel();
     content.listRenameField.cancel();
@@ -896,8 +1051,8 @@ std::optional<size_t> FolderWindow::indexAt(const SkPoint &pos) const noexcept
 
     const auto index { view().indexAt(pos) };
 
-    // Lists: the whole row
-    if (!index || m_listView)
+    // Lists: the whole row. The gallery's thumbnails too
+    if (!index || m_view != View::Icons)
         return index;
 
     // Icons: over the icon or the text of its name (not the rest of its cell)
@@ -917,7 +1072,7 @@ std::optional<size_t> FolderWindow::indexOf(const std::string &key) const noexce
 
 void FolderWindow::moveSelection(Int32 dx, Int32 dy) noexcept
 {
-    if (m_entries.empty() || m_stale)
+    if (m_entries.empty() || m_stale || (m_view == View::Gallery && dx == 0))
         return;
 
     const Int64 count { Int64(m_entries.size()) };
@@ -935,7 +1090,7 @@ void FolderWindow::moveSelection(Int32 dx, Int32 dy) noexcept
 
 void FolderWindow::setCellSelected(AKNode &cell, bool selected) noexcept
 {
-    if (m_listView)
+    if (rows())
         static_cast<FolderListRow&>(cell).setSelected(selected);
     else
         static_cast<FolderItem&>(cell).setSelected(selected);
@@ -943,70 +1098,403 @@ void FolderWindow::setCellSelected(AKNode &cell, bool selected) noexcept
 
 /* ---------------------------------------- Views ---------------------------------------- */
 
-void FolderWindow::setListView(bool list) noexcept
+const AKGridView &FolderWindow::view() const noexcept
 {
-    // Chosen: this window's from now on, and the next ones'
-    m_windowListView = list;
+    switch (m_view)
+    {
+    case View::List: return content.list;
+    case View::Columns: return content.columns.activeColumn().list;
+    case View::Gallery: return content.gallery.strip;
+    default: return content.grid;
+    }
+}
 
-    if (list == m_listView)
+void FolderWindow::setView(View chosen) noexcept
+{
+    // Chosen: this window's from now on, and the next ones' (a file chooser has less of them)
+    m_windowView = chosen;
+    auto &settings { GetDesk()->settings };
+
+    if (settings.view != chosen && (!picker() || settings.view == View::Icons || settings.view == View::List))
+    {
+        settings.view = chosen;
+        GetDesk()->saveSettings();
+    }
+
+    // The matches of a search aren't shown as columns: once it ends
+    m_columnsAfterSearch = searching() && chosen == View::Columns;
+    const View view { m_columnsAfterSearch ? View::List : chosen };
+    content.viewSwitch.setView(view);
+
+    if (view == m_view)
         return;
 
-    showView(list);
+    showView(view);
     applySort();
     updateFolderSizes();
-    GetDesk()->settings.listView = list;
-    GetDesk()->saveSettings();
     onViewChanged.notify();
 }
 
-void FolderWindow::showView(bool list) noexcept
+void FolderWindow::showView(View view) noexcept
 {
     stateChanged();
 
-    const bool changed { m_listView != list };
-    const size_t count { m_entries.size() };
+    const bool changed { m_view != view };
 
     if (changed)
     {
         endRename();
         endBand();
         content.listHeader.endResize();
+
+        // The folder shown is the last column's
+        activateChild();
     }
 
-    // The other view lets its cells go
-    view().setItemCount(0);
-    m_listView = list;
-    content.viewSwitch.setListView(list);
+    const size_t count { m_entries.size() };
+    const bool list { view == View::List };
 
-    content.grid.setVisible(!list);
+    // The other view lets its cells go
+    this->view().setItemCount(0);
+    m_view = view;
+    content.viewSwitch.setView(view);
+
+    if (view == View::Columns)
+    {
+        ensureColumns(false);
+        content.listRenameField.setTextOptions(m_columnOptions.textSize);
+    }
+    else
+    {
+        content.columns.showPreview(nullptr, false);
+        content.columns.truncate(0);
+        content.listRenameField.setTextOptions(m_list.textSize);
+    }
+
+    if (view != View::Gallery)
+        content.gallery.showEntry(nullptr);
+
+    content.gridRenameField.setTextOptions(itemOptions().textSize, itemOptions().labelRight);
+    content.grid.setVisible(view == View::Icons);
     content.list.setVisible(list);
+    content.columns.setVisible(view == View::Columns);
+    content.gallery.setVisible(view == View::Gallery);
     content.listHeaderClip.setVisible(list);
-    content.gridBackground.setVisible(!list && m_icons.background != IconViewOptions::Background::Default);
-    view().setItemCount(count);
+    content.gridBackground.setVisible(view == View::Icons && m_icons.background != IconViewOptions::Background::Default);
+    this->view().setItemCount(count);
 
     if (list)
         layoutNameColumn();
 
-    // The shadows follow the view shown (below the list's titles in the list)
+    // The shadows follow the view shown (below the list's titles in the list). Always there over the
+    // columns and the gallery
     content.toolbarShadow.setHeaderSize(MSidebar::HeaderHeight + (list ? DESK_LIST_HEADER_HEIGHT : 0));
-    content.toolbarShadow.showWhileScrolled(&view());
+    content.toolbarShadow.showWhileScrolled(view == View::Icons || list ? &this->view() : nullptr);
+
+    watch();
+    stateChanged(); // What follows the selection (see syncSelection())
 
     // The selection in view
     if (const auto selected { indexOf(m_lastSelectedKey) }; selected && isSelected(*selected))
-        view().scrollToItem(*selected);
+        this->view().scrollToItem(*selected);
+}
+
+/* ----------------------------------- Columns and gallery ----------------------------------- */
+
+void FolderWindow::stateChanged() noexcept
+{
+    if (m_view == View::Columns || m_view == View::Gallery)
+        m_syncTimer.start(0);
+
+    m_barsTimer.start(0);
+}
+
+void FolderWindow::showBars() noexcept
+{
+    const auto &settings { GetDesk()->settings };
+    content.pathBar.setVisible(!picker() && settings.pathBar);
+    content.statusBar.setVisible(!picker() && settings.statusBar);
+    m_barsTimer.start(0);
+}
+
+void FolderWindow::updateBars() noexcept
+{
+    if (picker())
+        return;
+
+    // Another folder being read: its items once they're known
+    const auto selected { m_stale ? std::vector<const DeskEntry*> {} : selectedEntries() };
+    const DeskEntry *entry { selected.size() == 1 ? selected.front() : nullptr };
+
+    // A match of a search: in its own folder
+    if (content.pathBar.visible())
+        content.pathBar.setPath(searching() && entry ? entry->path.parent_path() : m_dir, entry);
+
+    if (content.statusBar.visible() && !m_stale && !(m_scanId && m_entries.empty()))
+        content.statusBar.setInfo(m_entries.size(), selected.size(), m_dir);
+}
+
+void FolderWindow::syncSelection() noexcept
+{
+    m_syncTimer.stop();
+
+    if (m_stale)
+        return;
+
+    if (m_view == View::Gallery)
+    {
+        // Always one selected: the next one if it went away
+        if (m_selected.empty() && !m_entries.empty())
+            selectOnly(std::min(m_galleryIndex, m_entries.size() - 1));
+
+        auto shown { indexOf(m_lastSelectedKey) };
+
+        if (!shown || !isSelected(*shown))
+        {
+            const auto entries { selectedEntries() };
+            shown = entries.empty() ? std::nullopt : indexOf(entries.front()->key);
+        }
+
+        m_galleryIndex = shown.value_or(0);
+        content.gallery.showEntry(shown ? &m_entries[*shown] : nullptr);
+        m_syncTimer.stop(); // Selected here
+        return;
+    }
+
+    // Pressed, or being dragged: the columns stay (it may be dropped in them) until it's released
+    if (m_view != View::Columns || m_press || (m_dnd && m_dnd->dragging()))
+        return;
+
+    auto &columns { content.columns };
+    const auto selected { selectedEntries() };
+    const DeskEntry *entry { selected.size() == 1 ? selected.front() : nullptr };
+    Column *child { columns.child() };
+
+    if (entry && entry->isFolder())
+    {
+        const fs::path dir { Normalized(entry->path) };
+        columns.showPreview(nullptr, false);
+        columns.truncate(columns.active() + 2);
+
+        if (!child)
+            child = &columns.add(dir);
+        else if (child->dir != dir)
+        {
+            // Another folder: the files of the previous one stay until it's read (like m_stale)
+            child->dir = dir;
+            child->stale = !child->entries.empty();
+
+            if (child->stale)
+                m_childTimer.start(DESK_STALE_VIEW_MS);
+        }
+
+        if (!child->selected.empty())
+        {
+            child->selected.clear();
+            child->list.reloadItems();
+        }
+
+        if (child->entries.empty() || child->stale)
+            scanColumn(*child);
+    }
+    else
+    {
+        columns.truncate(columns.active() + 1);
+        columns.showPreview(m_columnOptions.previewColumn ? entry : nullptr, m_columnOptions.preview);
+    }
+
+    if (folder() == m_syncedDir)
+        return;
+
+    // Another folder shown
+    m_syncedDir = folder();
+    updateTitle();
+    sidebar.setCurrentFolder(m_syncedDir);
+    watch();
+    onViewChanged.notify();
+}
+
+void FolderWindow::ensureColumns(bool fresh) noexcept
+{
+    auto &columns { content.columns };
+
+    // From the first one to the folder's
+    std::vector<fs::path> dirs { m_dir };
+
+    while (dirs.back() != m_columnRoot && dirs.back().has_parent_path() && dirs.back().parent_path() != dirs.back())
+        dirs.emplace_back(dirs.back().parent_path());
+
+    std::reverse(dirs.begin(), dirs.end());
+    size_t same { 0 };
+
+    while (same < dirs.size() && same < columns.columns().size() && columns.columns()[same]->dir == dirs[same])
+        same++;
+
+    if (!fresh && same == dirs.size() && columns.active() + 1 == same)
+        return;
+
+    columns.showPreview(nullptr, false);
+    columns.truncate(same);
+
+    for (size_t i = same; i < dirs.size(); i++)
+        columns.add(dirs[i]);
+
+    columns.setActive(dirs.size() - 1);
+
+    for (size_t i = 0; i < dirs.size(); i++)
+    {
+        Column &column { *columns.columns()[i] };
+        column.stale = false;
+
+        if (i + 1 == dirs.size())
+        {
+            if (column.scanId)
+                GetDesk()->scanner->cancel(std::exchange(column.scanId, 0));
+
+            column.list.setItemCount(m_entries.size());
+            continue;
+        }
+
+        // The next one's folder is what's selected in it
+        column.lastSelectedKey = dirs[i + 1].filename().string();
+        column.selected = { column.lastSelectedKey };
+        column.list.setItemCount(column.entries.size());
+
+        if (column.entries.empty())
+            scanColumn(column);
+    }
+
+    watch();
+}
+
+void FolderWindow::activateChild() noexcept
+{
+    if (m_view == View::Columns && !m_stale && content.columns.child())
+        activateColumn(content.columns.active() + 1);
+}
+
+void FolderWindow::activateColumn(size_t index) noexcept
+{
+    auto &columns { content.columns };
+
+    if (m_stale || index >= columns.columns().size() || index == columns.active())
+        return;
+
+    endRename();
+    m_renameTimer.stop();
+    m_renameCandidate.clear();
+    m_selectOnlyTimer.stop();
+    m_selectOnlyKey.clear();
+    m_selectWhenLoaded.clear();
+    m_renameWhenLoaded = m_selectFirstWhenLoaded = false;
+    m_lastClickMs = 0;
+
+    Column &from { columns.activeColumn() }, &to { *columns.columns()[index] };
+    auto &scanner { *GetDesk()->scanner };
+    const bool reading { m_scanId != 0 }, toRead { to.scanId != 0 };
+
+    if (reading)
+        scanner.cancel(std::exchange(m_scanId, 0));
+
+    if (toRead)
+        scanner.cancel(std::exchange(to.scanId, 0));
+
+    // Still another folder's
+    if (std::exchange(to.stale, false))
+        to.entries.clear();
+
+    // The model is this one's
+    from.entries = std::exchange(m_entries, std::move(to.entries));
+    from.selected = std::exchange(m_selected, std::move(to.selected));
+    from.lastSelectedKey = std::exchange(m_lastSelectedKey, std::move(to.lastSelectedKey));
+    to.entries.clear();
+    to.selected.clear();
+    to.lastSelectedKey.clear();
+    m_anchorKey = m_lastSelectedKey;
+    m_dir = to.dir;
+    indexEntries();
+    columns.setActive(index);
+
+    from.list.setItemCount(from.entries.size());
+    to.list.setItemCount(m_entries.size());
+
+    // Browsing the columns stays in them, whatever the folder's view is (see applyViewOptions())
+    m_optionsDir = m_dir;
+    m_optionsView = GetDesk()->settings.alwaysOpenView(m_dir);
+    content.emptyTrash.setVisible(showsTrash());
+    content.emptyTrash.setEnabled(!m_entries.empty());
+    stateChanged();
+
+    if (reading)
+        scanColumn(from);
+
+    if (toRead)
+        rescan();
+}
+
+void FolderWindow::scanColumn(Column &column) noexcept
+{
+    auto &scanner { *GetDesk()->scanner };
+
+    if (column.scanId)
+        scanner.cancel(column.scanId);
+
+    // Destroyed (or active) meanwhile: cancelled
+    column.scanId = scanner.scan(column.dir, m_showsHidden, [this, &column](std::vector<DeskEntry> &&entries){
+        column.scanId = 0;
+        columnRead(column, std::move(entries));
+    });
+}
+
+void FolderWindow::columnRead(Column &column, std::vector<DeskEntry> &&entries) noexcept
+{
+    const bool first { column.entries.empty() };
+
+    if (std::exchange(column.stale, false))
+    {
+        m_childTimer.stop();
+        column.list.setOffset(0.f, 0.f);
+    }
+
+    column.entries = std::move(entries);
+    sort(column.entries);
+    std::erase_if(column.selected, [&](const std::string &key){
+        return std::none_of(column.entries.begin(), column.entries.end(), [&](const DeskEntry &e){ return e.key == key; });
+    });
+    column.list.setItemCount(column.entries.size());
+
+    // The folder of the next column in view
+    if (first)
+        for (size_t i = 0; i < column.entries.size(); i++)
+            if (column.selected.contains(column.entries[i].key))
+                column.list.scrollToItem(i);
+}
+
+void FolderWindow::restoreColumns() noexcept
+{
+    if (searching() || !std::exchange(m_columnsAfterSearch, false))
+        return;
+
+    // The matches go with their view
+    view().setItemCount(0);
+    m_entries.clear();
+    m_indexByKey.clear();
+    showView(View::Columns);
+    applySort();
+    onViewChanged.notify();
 }
 
 /* -------------------------------------- View options -------------------------------------- */
 
 FolderOptions &FolderWindow::ownOptions() noexcept
 {
-    return GetDesk()->settings.folders[m_dir.string()];
+    return GetDesk()->settings.folders[folder().string()];
 }
 
 bool FolderWindow::hasOwnOptions() const noexcept
 {
     const auto *own { picker() ? nullptr : GetDesk()->settings.folderOptions(m_dir) };
-    return own && (m_listView ? own->list.has_value() : own->icons.has_value());
+    return own && ((m_view == View::Icons && own->icons) || (m_view == View::List && own->list) || (m_view == View::Gallery && own->gallery));
 }
 
 void FolderWindow::applyViewOptions() noexcept
@@ -1020,6 +1508,7 @@ void FolderWindow::applyViewOptions() noexcept
     const auto *own { settings.folderOptions(m_dir) };
     IconViewOptions icons { own && own->icons ? *own->icons : settings.iconView };
     ListViewOptions list { own && own->list ? *own->list : settings.listOptions };
+    GalleryViewOptions gallery { own && own->gallery ? *own->gallery : settings.galleryView };
 
     // Sorted by another column in this window: it goes on in the folders without their own
     if (m_windowSort)
@@ -1029,17 +1518,22 @@ void FolderWindow::applyViewOptions() noexcept
 
         if (!own || !own->list)
             std::tie(list.sort, list.ascending) = *m_windowSort;
+
+        if (!own || !own->gallery)
+            std::tie(gallery.sort, gallery.ascending) = *m_windowSort;
     }
 
-    const auto always { settings.alwaysOpenView(m_dir) };
-    const bool listView { always == FolderOptions::View::Any ? m_windowListView : always == FolderOptions::View::List };
+    const View always { settings.alwaysOpenView(m_dir) };
+    const View view { always == View::Any ? m_windowView : always };
 
     applyIcons(icons);
     applyList(list);
+    applyColumnView(settings.columnView);
+    applyGallery(gallery);
 
     // A view chosen for another folder ends with it; one chosen by hand here stays until then
-    if (listView != m_listView && (m_dir != m_optionsDir || always != m_optionsView))
-        showView(listView);
+    if (view != m_view && !searching() && (m_dir != m_optionsDir || always != m_optionsView))
+        showView(view);
 
     m_optionsDir = m_dir;
     m_optionsView = always;
@@ -1059,7 +1553,7 @@ void FolderWindow::applyIcons(const IconViewOptions &options, bool force) noexce
     m_icons = options;
 
     auto &grid { content.grid };
-    const auto shown { m_listView || m_stale ? std::nullopt : indexOf(m_lastSelectedKey) };
+    const auto shown { m_view != View::Icons || m_stale ? std::nullopt : indexOf(m_lastSelectedKey) };
     grid.setCellSize(SkSize::Make(m_icons.gridCell()));
 
     if (force || old.columnGap() != m_icons.columnGap() || old.rowGap() != m_icons.rowGap())
@@ -1068,7 +1562,7 @@ void FolderWindow::applyIcons(const IconViewOptions &options, bool force) noexce
     // Behind the icons. The window's or a color: opaque rows, faster to draw
     const bool colored { m_icons.background == Background::Color };
     content.gridBackground.setColor(colored ? CZAdaptiveColor(m_icons.color | 0xFF000000) : AKTheme::WindowBackground);
-    content.gridBackground.setVisible(!m_listView && m_icons.background != Background::Default);
+    content.gridBackground.setVisible(m_view == View::Icons && m_icons.background != Background::Default);
     m_pictureRequest.reset();
 
     // Loaded in the background: the current one, if any, stays meanwhile
@@ -1079,7 +1573,9 @@ void FolderWindow::applyIcons(const IconViewOptions &options, bool force) noexce
     if (!m_pictureRequest || m_pictureRequest->image() || !m_pictureRequest->pending())
         showGridPicture(m_pictureRequest ? m_pictureRequest->image() : nullptr);
 
-    content.gridRenameField.setTextOptions(m_icons.textSize, m_icons.labelRight);
+    if (m_view == View::Icons)
+        content.gridRenameField.setTextOptions(m_icons.textSize, m_icons.labelRight);
+
     grid.reloadItems();
     placeRename();
 
@@ -1110,11 +1606,54 @@ void FolderWindow::applyList(const ListViewOptions &options, bool force) noexcep
     m_columns.showSize = options.sizeColumn;
     m_columns.showKind = options.kindColumn;
     content.list.setRowHeight(options.rowHeight());
-    content.listRenameField.setTextOptions(options.textSize);
+
+    if (m_view != View::Columns)
+        content.listRenameField.setTextOptions(options.textSize);
+
     layoutNameColumn();
     applyColumns();
     content.list.reloadItems();
     placeRename();
+}
+
+void FolderWindow::applyColumnView(const ColumnViewOptions &options, bool force) noexcept
+{
+    if (options == m_columnOptions && !force)
+        return;
+
+    m_columnOptions = options;
+    content.columns.setOptions(options);
+
+    if (m_view == View::Columns)
+        content.listRenameField.setTextOptions(options.textSize);
+
+    placeRename();
+    stateChanged(); // Its preview
+}
+
+void FolderWindow::applyGallery(const GalleryViewOptions &options, bool force) noexcept
+{
+    if (options == m_gallery && !force)
+        return;
+
+    m_gallery = options;
+    m_thumbnails = options.thumbnails();
+    content.gallery.setOptions(options);
+    content.gallery.strip.reloadItems();
+    placeRename();
+    stateChanged();
+}
+
+void FolderWindow::setColumnOptions(const ColumnViewOptions &options, bool save) noexcept
+{
+    GetDesk()->settings.columnView = options;
+    GetDesk()->viewOptionsChanged(save);
+}
+
+void FolderWindow::setGalleryOptions(const GalleryViewOptions &options, bool save) noexcept
+{
+    ownOptions().gallery = options;
+    GetDesk()->viewOptionsChanged(save);
 }
 
 void FolderWindow::setIconOptions(const IconViewOptions &options, bool save) noexcept
@@ -1136,7 +1675,7 @@ void FolderWindow::setAlwaysOpen(FolderOptions::View view, bool browse) noexcept
     own.browse = browse && view != FolderOptions::View::Any;
 
     if (own.empty())
-        GetDesk()->settings.folders.erase(m_dir.string());
+        GetDesk()->settings.folders.erase(folder().string());
 
     GetDesk()->viewOptionsChanged();
 }
@@ -1145,18 +1684,22 @@ void FolderWindow::useOptionsAsDefaults() noexcept
 {
     auto &settings { GetDesk()->settings };
 
-    if (m_listView)
-        settings.listOptions = m_list;
-    else
+    if (m_view == View::Icons)
         settings.iconView = m_icons;
+    else if (m_view == View::List)
+        settings.listOptions = m_list;
+    else if (m_view == View::Gallery)
+        settings.galleryView = m_gallery;
 
     // Its own aren't needed anymore
     if (const auto it { settings.folders.find(m_dir.string()) }; it != settings.folders.end())
     {
-        if (m_listView)
-            it->second.list.reset();
-        else
+        if (m_view == View::Icons)
             it->second.icons.reset();
+        else if (m_view == View::List)
+            it->second.list.reset();
+        else if (m_view == View::Gallery)
+            it->second.gallery.reset();
 
         if (it->second.empty())
             settings.folders.erase(it);
@@ -1168,7 +1711,7 @@ void FolderWindow::useOptionsAsDefaults() noexcept
 
 void FolderWindow::updateFolderSizes() noexcept
 {
-    const bool wanted { m_listView && m_list.calculateSizes };
+    const bool wanted { m_view == View::List && m_list.calculateSizes };
 
     if (picker())
         return;
@@ -1180,7 +1723,7 @@ void FolderWindow::updateFolderSizes() noexcept
 
     for (DeskEntry &entry : m_entries)
     {
-        if (entry.kind != DeskEntry::Kind::File || entry.launcher || entry.mimeType != "inode/directory")
+        if (entry.kind != DeskEntry::Kind::File || !entry.isFolder())
             continue;
 
         const auto size { wanted ? GetDesk()->details->folderSize(entry.path, this) : std::nullopt };
@@ -1198,7 +1741,7 @@ void FolderWindow::updateFolderSizes() noexcept
 
 void FolderWindow::folderSizeChanged(const fs::path &dir) noexcept
 {
-    if (!m_listView || !m_list.calculateSizes || m_stale)
+    if (m_view != View::List || !m_list.calculateSizes || m_stale)
         return;
 
     // Searching, files are known by their paths (see FileSearch)
@@ -1223,13 +1766,25 @@ void FolderWindow::folderSizeChanged(const fs::path &dir) noexcept
 
 void FolderWindow::sortBy(SortColumn column, bool ascending) noexcept
 {
+    // The columns' is every folder's
+    if (m_view == View::Columns)
+    {
+        ColumnViewOptions options { m_columnOptions };
+        options.sort = column;
+        options.ascending = ascending;
+        setColumnOptions(options);
+        return;
+    }
+
     // A folder with its own options: one of them. Else this window's (see applyViewOptions())
     if (hasOwnOptions())
     {
         auto &own { ownOptions() };
 
-        if (m_listView)
+        if (m_view == View::List)
             std::tie(own.list->sort, own.list->ascending) = std::pair { column, ascending };
+        else if (m_view == View::Gallery)
+            std::tie(own.gallery->sort, own.gallery->ascending) = std::pair { column, ascending };
         else
             std::tie(own.icons->sort, own.icons->ascending) = std::pair { column, ascending };
 
@@ -1240,14 +1795,22 @@ void FolderWindow::sortBy(SortColumn column, bool ascending) noexcept
     m_windowSort = { column, ascending };
     std::tie(m_icons.sort, m_icons.ascending) = *m_windowSort;
     std::tie(m_list.sort, m_list.ascending) = *m_windowSort;
+    std::tie(m_gallery.sort, m_gallery.ascending) = *m_windowSort;
     applySort();
     onViewChanged.notify();
 }
 
 void FolderWindow::applySort() noexcept
 {
-    const SortColumn column { m_listView ? m_list.sort : m_icons.sort };
-    const bool ascending { m_listView ? m_list.ascending : m_icons.ascending };
+    SortColumn column { m_icons.sort };
+    bool ascending { m_icons.ascending };
+
+    if (m_view == View::List)
+        std::tie(column, ascending) = std::pair { m_list.sort, m_list.ascending };
+    else if (m_view == View::Columns)
+        std::tie(column, ascending) = std::pair { m_columnOptions.sort, m_columnOptions.ascending };
+    else if (m_view == View::Gallery)
+        std::tie(column, ascending) = std::pair { m_gallery.sort, m_gallery.ascending };
 
     if (column == m_sortColumn && ascending == m_sortAscending)
     {
@@ -1263,11 +1826,32 @@ void FolderWindow::applySort() noexcept
     view().reloadItems();
     placeRename();
 
+    for (const auto &other : content.columns.columns())
+        if (!isActive(*other))
+        {
+            sort(other->entries);
+            other->list.reloadItems();
+        }
+
     if (const auto selected { indexOf(m_lastSelectedKey) }; selected && isSelected(*selected))
         view().scrollToItem(*selected);
 }
 
 void FolderWindow::sortEntries() noexcept
+{
+    sort(m_entries);
+    indexEntries();
+}
+
+void FolderWindow::indexEntries() noexcept
+{
+    m_indexByKey.clear();
+
+    for (size_t i = 0; i < m_entries.size(); i++)
+        m_indexByKey[m_entries[i].key] = i;
+}
+
+void FolderWindow::sort(std::vector<DeskEntry> &entries) const noexcept
 {
     const auto byName = [](const DeskEntry &a, const DeskEntry &b) {
         return strcasecmp(a.name.c_str(), b.name.c_str()) < 0;
@@ -1279,7 +1863,7 @@ void FolderWindow::sortEntries() noexcept
     const auto depth = [](const DeskEntry &e) { return std::count(e.key.begin(), e.key.end(), '/'); };
 
     // Ties by name (always ascending, like Finder)
-    std::stable_sort(m_entries.begin(), m_entries.end(), [&](const DeskEntry &a, const DeskEntry &b) {
+    std::stable_sort(entries.begin(), entries.end(), [&](const DeskEntry &a, const DeskEntry &b) {
         if (byDepth)
             if (const auto da { depth(a) }, db { depth(b) }; da != db)
                 return da < db;
@@ -1302,11 +1886,6 @@ void FolderWindow::sortEntries() noexcept
 
         return byName(a, b);
     });
-
-    m_indexByKey.clear();
-
-    for (size_t i = 0; i < m_entries.size(); i++)
-        m_indexByKey[m_entries[i].key] = i;
 }
 
 /* ----------------------------------------- Actions ----------------------------------------- */
@@ -1336,9 +1915,17 @@ void FolderWindow::openSelection(bool newWindow) noexcept
     {
         const DeskEntry *e { entries.front() };
 
-        if (e->kind == DeskEntry::Kind::Volume || (!e->launcher && e->mimeType == "inode/directory"))
+        if (e->isFolder())
         {
-            go(e->path);
+            // As columns: it's in the next one
+            if (m_view == View::Columns)
+                syncSelection();
+
+            if (m_view == View::Columns && content.columns.child())
+                activateChild();
+            else
+                go(e->path, true);
+
             return;
         }
     }
@@ -1372,7 +1959,7 @@ void FolderWindow::animateOpening() noexcept
         const DeskEntry &e { m_entries[i] };
 
         // Folders and disks open in a window (this one or their own) instead
-        if (!isSelected(i) || e.kind == DeskEntry::Kind::Volume || (!e.launcher && e.mimeType == "inode/directory"))
+        if (!isSelected(i) || e.isFolder())
             continue;
 
         // Only those in view: from where their icon node is drawn (surface coordinates, like the
@@ -1382,7 +1969,7 @@ void FolderWindow::animateOpening() noexcept
         if (!cell)
             continue;
 
-        const SkRect icon { SkRect::Make(m_listView ? static_cast<const FolderListRow*>(cell)->icon.worldRect()
+        const SkRect icon { SkRect::Make(rows() ? static_cast<const FolderListRow*>(cell)->icon.worldRect()
                                                     : static_cast<const FolderItem*>(cell)->icon.worldRect()) };
 
         if (icon.isEmpty() || !SkRect::Intersects(icon, shown))
@@ -1411,7 +1998,7 @@ void FolderWindow::copySelection(bool cut) noexcept
 void FolderWindow::paste() noexcept
 {
     if (!m_stale)
-        GetDesk()->pasteInto(m_dir);
+        GetDesk()->pasteInto(folder());
 }
 
 bool FolderWindow::showsTrash() const noexcept
@@ -1446,6 +2033,8 @@ void FolderWindow::trashSelection() noexcept
 
 void FolderWindow::newFolder() noexcept
 {
+    activateChild(); // In the folder shown
+
     const std::string name { GetDesk()->newFolder(m_dir) };
 
     if (name.empty())
@@ -1477,6 +2066,10 @@ void FolderWindow::setShowsHidden(bool shows) noexcept
         searchFor(query);
         return;
     }
+
+    for (const auto &column : content.columns.columns())
+        if (!isActive(*column))
+            scanColumn(*column);
 
     rescan();
 }
@@ -1521,7 +2114,8 @@ void FolderWindow::renameSelection() noexcept
 
     // Fully in view first (now or once laid out: the field follows, see placeRename())
     view().scrollToItem(*index);
-    if (m_listView)
+
+    if (rows())
     {
         content.listRenameField.begin(m_entries[*index], nameBox(*index));
         return;
@@ -1530,38 +2124,59 @@ void FolderWindow::renameSelection() noexcept
     // The label hidden meanwhile (see the grid's bindCell)
     content.gridRenameField.begin(m_entries[*index], nameBox(*index), [this, key = m_entries[*index].key](bool){
         if (const auto i { indexOf(key) })
-            content.grid.reloadItem(*i);
+            view().reloadItem(*i);
     });
+}
+
+SkIPoint FolderWindow::viewOrigin() const noexcept
+{
+    const SkIPoint origin { content.worldRect().topLeft() };
+
+    if (m_view != View::Columns)
+        return view().worldRect().topLeft() - origin;
+
+    // The columns before the active one, scrolled
+    const auto &columns { content.columns };
+    SkIPoint pos { columns.worldRect().topLeft() - origin };
+    pos.fX += Int32(columns.offsetX());
+
+    for (size_t i = 0; i < columns.active(); i++)
+        pos.fX += columns.columns()[i]->width;
+
+    return pos;
 }
 
 SkIRect FolderWindow::nameBox(size_t index) const noexcept
 {
+    const SkIPoint origin { viewOrigin() };
+    const SkRect cell { view().cellRect(index).makeOffset(origin.x() + view().offsetX(), origin.y() + view().offsetY()) };
+
     // Icons: the label's box, below or next to the icon's (see FolderItem)
-    if (!m_listView)
+    if (!rows())
     {
-        const SkRect cell { content.grid.cellRect(index) };
-        const SkIRect grid { content.grid.worldRect().makeOffset(-content.worldRect().topLeft()) };
-        const Int32 lineHeight { IconOptions::LineHeight(m_icons.textSize) };
-        const AKNode *item { content.grid.cell(index) };
+        const IconViewOptions &options { itemOptions() };
+        const Int32 lineHeight { IconOptions::LineHeight(options.textSize) };
+        const SkISize size { options.gridCell() };
+
+        // The gallery's thumbnails without names: right above them
+        if (!options.label)
+        {
+            const Int32 width { 200 };
+            return SkIRect::MakeXYWH(std::max(4, Int32(cell.centerX()) - width / 2), origin.y() - lineHeight - 4, width, lineHeight + 2);
+        }
+
+        const AKNode *item { view().cell(index) };
         const Int32 height { item ? static_cast<const FolderItem*>(item)->label.size().height() : lineHeight + 2 };
-        const SkISize size { m_icons.gridCell() };
-        const SkIPoint label { m_icons.labelOrigin(size, height) };
-        return SkIRect::MakeXYWH(Int32(grid.x() + content.grid.offsetX() + cell.x()) + label.x(),
-                                 Int32(grid.y() + content.grid.offsetY() + cell.y()) + label.y() - 1,
-                                 m_icons.labelWidth(size), lineHeight + 2);
+        const SkIPoint label { options.labelOrigin(size, height) };
+        return SkIRect::MakeXYWH(Int32(cell.x()) + label.x(), Int32(cell.y()) + label.y() - 1, options.labelWidth(size), lineHeight + 2);
     }
 
-    // The row (content coordinates): its cell in the list, scrolled
-    const SkRect cell { content.list.cellRect(index) };
-    const SkIRect list { content.list.worldRect().makeOffset(-content.worldRect().topLeft()) };
-    const SkScalar x { list.x() + content.list.offsetX() + cell.x() };
-    const SkScalar y { list.y() + content.list.offsetY() + cell.y() };
+    // The row: after the icon, as wide as the name column (see FolderListRow), the field's padding around the text
+    const ListViewOptions &options { rowOptions() };
+    const Int32 column { m_view == View::Columns ? ColumnsView::RowColumns(content.columns.activeColumn()).name : m_columns.name };
+    const Int32 icon { options.iconSize > 0 ? options.iconSize + DESK_LIST_GAP : 0 };
 
-    // After the icon, as wide as the name column (see FolderListRow), the field's padding around the text
-    const SkScalar nameX { x + DESK_LIST_PADDING + m_list.iconSize + DESK_LIST_GAP };
-    const SkScalar nameWidth { SkScalar(m_columns.name - m_list.iconSize - DESK_LIST_GAP) };
-
-    return SkIRect::MakeXYWH(Int32(nameX) - 4, Int32(y) + 1, std::max(40, Int32(nameWidth) + 8), Int32(cell.height()) - 2);
+    return SkIRect::MakeXYWH(Int32(cell.x()) + DESK_LIST_PADDING + icon - 4, Int32(cell.y()) + 1, std::max(40, column - icon + 8), Int32(cell.height()) - 2);
 }
 
 void FolderWindow::placeRename() noexcept
@@ -1582,8 +2197,9 @@ void FolderWindow::placeRename() noexcept
     // Scrolled out of view: ended, as if clicked elsewhere
     const SkIRect box { nameBox(*index) };
     const SkIRect shown { view().worldRect().makeOffset(-content.worldRect().topLeft()) };
+    const bool over { rows() || itemOptions().label };
 
-    if (view().layout().calculatedHeight() > 0.f && (box.top() < shown.top() || box.bottom() > shown.bottom()))
+    if (over && view().layout().calculatedHeight() > 0.f && (box.top() < shown.top() || box.bottom() > shown.bottom()))
     {
         endRename();
         return;
@@ -1629,7 +2245,7 @@ void FolderWindow::updateBand() noexcept
         if (!SkRect::Intersects(cell, band))
             continue;
 
-        bool hit { m_listView };
+        bool hit { m_view != View::Icons };
 
         if (!hit)
         {
@@ -1737,21 +2353,25 @@ void FolderWindow::endBand() noexcept
 SkRect FolderWindow::iconRect(size_t index) const noexcept
 {
     const SkRect cell { view().cellRect(index) };
-    const SkIRect v { view().worldRect().makeOffset(-content.worldRect().topLeft()) };
+    const SkIPoint v { viewOrigin() };
     const SkScalar x { v.x() + view().offsetX() + cell.x() }, y { v.y() + view().offsetY() + cell.y() };
 
     // The list's at the row's start, centered vertically
-    if (m_listView)
-        return SkRect::MakeXYWH(x + DESK_LIST_PADDING, y + (cell.height() - m_list.iconSize) / 2.f, m_list.iconSize, m_list.iconSize);
+    if (rows())
+    {
+        const Int32 size { rowOptions().iconSize };
+        return SkRect::MakeXYWH(x + DESK_LIST_PADDING, y + (cell.height() - size) / 2.f, size, size);
+    }
 
     // The grid's: see FolderItem
-    const SkIPoint icon { m_icons.iconOrigin(m_icons.gridCell()) };
-    return SkRect::MakeXYWH(x + icon.x() + DESK_ICON_PADDING, y + icon.y() + DESK_ICON_PADDING, m_icons.iconSize, m_icons.iconSize);
+    const IconViewOptions &options { itemOptions() };
+    const SkIPoint icon { options.iconOrigin(options.gridCell()) };
+    return SkRect::MakeXYWH(x + icon.x() + DESK_ICON_PADDING, y + icon.y() + DESK_ICON_PADDING, options.iconSize, options.iconSize);
 }
 
 std::shared_ptr<RImage> FolderWindow::iconImage(size_t index) const noexcept
 {
-    if (!m_listView)
+    if (!rows())
         if (const AKNode *cell { view().cell(index) })
             if (auto image { static_cast<const FolderItem*>(cell)->icon.image() })
                 return image;
@@ -1790,8 +2410,10 @@ void FolderWindow::startDrag(size_t grabbed) noexcept
     if (dragged.empty() || !isSelected(grabbed))
         return;
 
-    // Rows are dragged as icons (over the desktop and other windows: without this one's background)
-    IconViewOptions options { m_listView ? IconViewOptions {} : m_icons };
+    // Rows (and the gallery's file) are dragged as icons (over the desktop and other windows: without
+    // this one's background)
+    const bool icons { m_view == View::Icons };
+    IconViewOptions options { icons ? m_icons : IconViewOptions {} };
     options.background = IconViewOptions::Background::Default;
     options.itemInfo = false; // Only the name
 
@@ -1802,7 +2424,7 @@ void FolderWindow::startDrag(size_t grabbed) noexcept
 
     // Icons: where the grabbed icon was pressed. The list (its rows are wider than the drag icon):
     // the drag icon's top-left corner, a bit inside
-    if (m_listView)
+    if (!icons)
         m_grabInIcon = { DESK_LIST_DRAG_HOTSPOT, DESK_LIST_DRAG_HOTSPOT };
     else
     {
@@ -1819,7 +2441,7 @@ void FolderWindow::startDrag(size_t grabbed) noexcept
         m_dndItem = std::make_unique<FolderItem>(options, m_entries[grabbed], m_dnd.get());
         m_dndItem->layout().setPosition(YGEdgeLeft, 0.f);
         m_dndItem->layout().setPosition(YGEdgeTop, 0.f);
-        m_dndItem->icon.setImmediate(m_listView); // Not drawn at this size yet: shown right away
+        m_dndItem->icon.setImmediate(!icons); // Not drawn at this size yet: shown right away
         m_dndItem->label.setSelected(true);
         m_dndItem->icon.setOpacity(0.85f);
         m_dndItem->label.setOpacity(0.85f);
@@ -1940,6 +2562,7 @@ void FolderWindow::endDrag() noexcept
 {
     setDropTarget({});
     m_gather.reset();
+    stateChanged(); // See syncSelection()
 
     if (m_dragKeys.empty())
         return;
@@ -1949,50 +2572,84 @@ void FolderWindow::endDrag() noexcept
     view().reloadItems();
 }
 
-bool FolderWindow::dragsFromHere(MDNDOffer &offer) const noexcept
+bool FolderWindow::dragsFrom(MDNDOffer &offer, const fs::path &dir) const noexcept
 {
     const auto &files { GetDesk()->dragFiles() };
 
     if (files.empty() || !(offer.hasMimeType(DESK_FILES_MIME_TYPE) || offer.hasMimeType(DESK_ITEMS_MIME_TYPE)))
         return false;
 
-    return std::all_of(files.begin(), files.end(), [this](const fs::path &file){ return Normalized(file.parent_path()) == m_dir; });
+    return std::all_of(files.begin(), files.end(), [&dir](const fs::path &file){ return Normalized(file.parent_path()) == dir; });
 }
 
-std::optional<size_t> FolderWindow::dropTargetAt(MDNDOffer &offer, const SkPoint &pos) const noexcept
+const fs::path *FolderWindow::dropFolderAt(const SkPoint &pos) const noexcept
 {
-    const auto index { indexAt(pos) };
+    if (const fs::path *folder { content.pathBar.folderAt(pos) })
+        return folder;
 
-    if (!index)
-        return std::nullopt;
+    if (m_stale || searching())
+        return nullptr;
 
-    const DeskEntry &entry { m_entries[*index] };
+    if (m_view == View::Columns)
+    {
+        const auto column { content.columns.columnAt(pos) };
+        return column ? &content.columns.columns()[*column]->dir : nullptr;
+    }
 
-    if (entry.kind != DeskEntry::Kind::Volume && (entry.launcher || entry.mimeType != "inode/directory"))
-        return std::nullopt;
+    const AKNode &files { m_view == View::Gallery ? static_cast<const AKNode&>(content.gallery) : view() };
+    return SkRect::Make(files.worldRect()).contains(pos.x(), pos.y()) ? &m_dir : nullptr;
+}
+
+const DeskEntry *FolderWindow::dropTargetAt(MDNDOffer &offer, const SkPoint &pos) const noexcept
+{
+    const DeskEntry *target { nullptr };
+
+    if (m_view == View::Columns)
+    {
+        const auto over { m_stale ? std::nullopt : content.columns.columnAt(pos) };
+        const Column *column { over ? content.columns.columns()[*over].get() : nullptr };
+
+        if (const auto index { column && !column->stale ? column->list.indexAt(pos) : std::nullopt })
+            target = &(isActive(*column) ? m_entries : column->entries)[*index];
+    }
+    else if (const auto index { indexAt(pos) })
+        target = &m_entries[*index];
+
+    if (!target || !target->isFolder())
+        return nullptr;
 
     // Not into one of the folders dragged
     if (offer.hasMimeType(DESK_FILES_MIME_TYPE) || offer.hasMimeType(DESK_ITEMS_MIME_TYPE))
     {
         const auto &files { GetDesk()->dragFiles() };
 
-        if (std::find(files.begin(), files.end(), entry.path) != files.end())
-            return std::nullopt;
+        if (std::find(files.begin(), files.end(), target->path) != files.end())
+            return nullptr;
     }
 
-    return index;
+    return target;
 }
 
-void FolderWindow::setDropTarget(const std::string &key) noexcept
+void FolderWindow::setDropTarget(const fs::path &path) noexcept
 {
-    if (key == m_dropTargetKey)
+    content.pathBar.setDropTarget({}); // Shown by dragOver() after this
+
+    if (path == m_dropTarget)
         return;
 
-    const std::string prev { std::exchange(m_dropTargetKey, key) };
+    const fs::path prev { std::exchange(m_dropTarget, path) };
 
-    for (const std::string *k : { &prev, &key })
-        if (const auto index { indexOf(*k) })
-            view().reloadItem(*index);
+    const auto update = [&](AKGridView &view, const std::vector<DeskEntry> &entries){
+        for (const auto &[i, cell] : view.visibleCells())
+            if (i < entries.size() && (entries[i].path == prev || entries[i].path == m_dropTarget))
+                view.reloadItem(i);
+    };
+
+    update(view(), m_entries);
+
+    for (const auto &column : content.columns.columns())
+        if (!isActive(*column))
+            update(column->list, column->entries);
 }
 
 void FolderWindow::clearDropFeedback() noexcept
@@ -2073,18 +2730,24 @@ void FolderWindow::dragOver(MDNDOffer &offer, const SkPoint &pos) noexcept
     sidebar.showInsertionLine(std::nullopt);
 
     // Over a folder or disk: into it (moved, copied to disks)
-    if (const auto target { dropTargetAt(offer, pos) })
+    if (const DeskEntry *target { dropTargetAt(offer, pos) })
     {
-        setDropTarget(m_entries[*target].key);
-        desk->acceptFiles(offer, m_entries[*target].kind == DeskEntry::Kind::Volume);
+        setDropTarget(target->path);
+        desk->acceptFiles(offer, target->kind == DeskEntry::Kind::Volume);
         return;
     }
 
     setDropTarget({});
 
-    // Elsewhere over the files: into the folder shown (files already here stay). Not over the
-    // rest of the sidebar or the toolbar, nor among the matches of a search (from other folders)
-    if (m_stale || searching() || dragsFromHere(offer) || !SkRect::Make(view().worldRect()).contains(pos.x(), pos.y()))
+    // Elsewhere over the files: into the folder shown (files already here stay), or a folder of the
+    // path bar. Not over the rest of the sidebar or the toolbar, nor among the matches of a search
+    // (from other folders)
+    const fs::path *dir { dropFolderAt(pos) };
+    const bool accepts { dir && !dragsFrom(offer, *dir) };
+    const fs::path *inPath { accepts ? content.pathBar.folderAt(pos) : nullptr };
+    content.pathBar.setDropTarget(inPath ? *inPath : fs::path {});
+
+    if (!accepts)
     {
         offer.accept("");
         return;
@@ -2140,15 +2803,15 @@ void FolderWindow::dropped(MDNDOffer &offer, const SkPoint &pos) noexcept
         return;
     }
 
-    if (const auto target { dropTargetAt(offer, pos) })
+    if (const DeskEntry *target { dropTargetAt(offer, pos) })
     {
-        const DeskEntry entry { m_entries[*target] };
+        const DeskEntry entry { *target };
         desk->dropInto(entry.path, entry.kind == DeskEntry::Kind::Volume, offer);
         return;
     }
 
-    if (!m_stale && !searching() && !dragsFromHere(offer) && SkRect::Make(view().worldRect()).contains(pos.x(), pos.y()))
-        desk->dropInto(m_dir, false, offer);
+    if (const fs::path *dir { dropFolderAt(pos) }; dir && !dragsFrom(offer, *dir))
+        desk->dropInto(fs::path(*dir), false, offer);
 }
 
 /* ------------------------------------------ Input ------------------------------------------ */
@@ -2308,6 +2971,7 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
             m_selectOnRelease = false;
             m_dragPressKey.clear();
             m_press.reset();
+            stateChanged(); // See syncSelection()
         }
 
         // Not a double click (yet): the name clicked is renamed if no other click follows soon
@@ -2340,16 +3004,62 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
             return;
         }
 
+    // The path bar: a folder is opened with a click, the file selected with a double click
+    if (const DeskEntry *over { content.pathBar.entryAt(pos) })
+    {
+        const DeskEntry entry { *over };
+
+        if (e.button == BTN_RIGHT)
+            openPathMenu(entry, e);
+        else if (e.button == BTN_LEFT && content.pathBar.pressed(entry))
+        {
+            if (entry.isFolder())
+                go(entry.path);
+            else
+                openSelection();
+        }
+
+        return;
+    }
+
     // A column title of the list: sorted by it (again: reversed)
-    if (e.button == BTN_LEFT)
+    if (e.button == BTN_LEFT && content.listHeaderClip.visible())
         if (const auto column { content.listHeader.columnAt(pos) })
         {
             sortBy(*column, *column == m_sortColumn ? !m_sortAscending : true);
             return;
         }
 
+    // The file shown large, next to the columns or by the gallery: like its row or its thumbnail
+    const bool onPreview { !m_stale && ((m_view == View::Columns && content.columns.preview.visible() && content.columns.preview.imageContains(pos)) ||
+                                        (m_view == View::Gallery && m_galleryIndex < m_entries.size() && content.gallery.image.imageContains(pos))) };
+    bool switched { false };
+
+    if (m_view == View::Columns && !onPreview)
+    {
+        if (e.button == BTN_RIGHT)
+            if (const auto divider { content.columns.dividerAtPointer() })
+            {
+                openDividerMenu(*divider, e);
+                return;
+            }
+
+        const auto column { m_stale ? std::nullopt : content.columns.columnAt(pos) };
+
+        // Its folder isn't read yet
+        if (!column || content.columns.columns()[*column]->stale)
+            return;
+
+        // Another column: the active one now
+        if (*column != content.columns.active())
+        {
+            activateColumn(*column);
+            switched = true;
+        }
+    }
+
     // Over the files: the window's keys from now on
-    if (!SkRect::Make(view().worldRect()).contains(pos.x(), pos.y()))
+    if (!onPreview && !SkRect::Make(view().worldRect()).contains(pos.x(), pos.y()))
         return;
 
     // The view's scroll bars are dragged by themselves (no selection change, no rubber band)
@@ -2357,7 +3067,8 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
         return;
 
     setKeyboardFocus(true);
-    const auto target { indexAt(pos) };
+    const auto target { !onPreview ? indexAt(pos) : m_view == View::Gallery ? std::optional<size_t>(m_galleryIndex) :
+                        m_selected.empty() ? std::nullopt : indexOf(*m_selected.begin()) };
 
     if (e.button == BTN_RIGHT)
     {
@@ -2371,7 +3082,10 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
         }
         else
         {
-            clearSelection();
+            // The gallery always shows one
+            if (m_view != View::Gallery)
+                clearSelection();
+
             openFolderMenu(e);
         }
         return;
@@ -2382,7 +3096,7 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
 
     // Icons: away from them (and their names), a rubber band may start (see pointerMoveEvent()).
     // Not in the list: its rows are dragged from anywhere.
-    if (!target && !m_listView && allowsMultipleSelection())
+    if (!target && m_view == View::Icons && allowsMultipleSelection())
     {
         m_bandPossible = true;
         m_bandPressPos = pos;
@@ -2393,7 +3107,7 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
     {
         m_lastClickMs = 0;
 
-        if (!CZKeymap::CtrlHeld() && !CZKeymap::ShiftHeld())
+        if (!CZKeymap::CtrlHeld() && !CZKeymap::ShiftHeld() && m_view != View::Gallery)
             clearSelection();
 
         return;
@@ -2406,11 +3120,11 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
     const bool ctrlHeld { multiple && CZKeymap::CtrlHeld() }, shiftHeld { multiple && CZKeymap::ShiftHeld() };
 
     // The name of the only file selected: renamed on release (see above)
-    if (!ctrlHeld && !shiftHeld && m_selected.size() == 1 && isSelected(*target))
+    if (!ctrlHeld && !shiftHeld && !onPreview && !switched && m_selected.size() == 1 && isSelected(*target))
     {
         bool onName { false };
 
-        if (m_listView)
+        if (rows())
             onName = nameBox(*target).makeOffset(content.worldRect().topLeft()).contains(Int32(pos.x()), Int32(pos.y()));
         else if (const AKNode *cell { view().cell(*target) })
             onName = static_cast<const FolderItem*>(cell)->nameContains(pos);
@@ -2440,8 +3154,8 @@ void FolderWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
     m_lastClickMs = now;
     m_lastClickKey = key;
 
-    // The list: Shift selects a range (from the last row clicked), Ctrl adds or removes a row
-    if (m_listView && shiftHeld && !ctrlHeld)
+    // Not the icons: Shift selects a range (from the last one clicked), Ctrl adds or removes one
+    if (m_view != View::Icons && shiftHeld && !ctrlHeld)
         selectRange(*target);
     else if (ctrlHeld || shiftHeld)
     {
@@ -2492,6 +3206,16 @@ void FolderWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
         return;
     }
 
+    // A text of the preview being selected: its keys. Any other: the files' again
+    for (PreviewPane *pane : { &content.columns.preview, &content.gallery.pane })
+        if (pane->textFocused())
+        {
+            if (pane->textOwnsKey(e))
+                return;
+
+            setKeyboardFocus(true);
+        }
+
     // The menus' shortcuts (those held open a single info window)
     if (e.isRepeat && commands.match(e) == "info")
         return;
@@ -2527,12 +3251,31 @@ void FolderWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
     case KEY_LEFT:
         if (alt)
             goBack();
+        else if (m_view == View::Columns)
+        {
+            if (!m_stale && content.columns.active() > 0)
+                activateColumn(content.columns.active() - 1);
+        }
         else
             moveSelection(-1, 0);
         break;
     case KEY_RIGHT:
         if (alt)
             goForward();
+        else if (m_view == View::Columns)
+        {
+            // The folder selected (just now, maybe): its column, from the first file
+            syncSelection();
+
+            if (m_stale || !content.columns.child())
+                break;
+
+            activateChild();
+            m_selectFirstWhenLoaded = m_scanId != 0;
+
+            if (!m_scanId && !m_entries.empty())
+                selectOnly(0);
+        }
         else
             moveSelection(1, 0);
         break;
@@ -2545,7 +3288,8 @@ void FolderWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
             trashSelection();
         break;
     case KEY_ESC:
-        clearSelection();
+        if (m_view != View::Gallery)
+            clearSelection();
         break;
     // In a file chooser, whose menus don't have them
     case KEY_F2:
@@ -2572,7 +3316,7 @@ void FolderWindow::infoSelection() noexcept
     if (const auto entries { selectedEntries() }; !entries.empty())
         GetDesk()->showInfo(entries);
     else
-        GetDesk()->showInfo(m_dir);
+        GetDesk()->showInfo(folder());
 }
 
 void FolderWindow::openItemsMenu(const CZPointerButtonEvent &event) noexcept
@@ -2608,7 +3352,7 @@ void FolderWindow::openItemsMenu(const CZPointerButtonEvent &event) noexcept
         auto *desk { GetDesk() };
         const bool single { copies.size() == 1 };
         const DeskEntry &first { copies.front() };
-        const bool folder { first.kind == DeskEntry::Kind::Volume || (!first.launcher && first.mimeType == "inode/directory") };
+        const bool folder { first.isFolder() };
 
         menu.addAction("Open", [this]{ openSelection(); });
 
@@ -2671,6 +3415,20 @@ void FolderWindow::openItemsMenu(const CZPointerButtonEvent &event) noexcept
     });
 }
 
+void FolderWindow::openDividerMenu(size_t column, const CZPointerButtonEvent &event) noexcept
+{
+    if (!m_menu)
+        m_menu = std::make_unique<ContextMenu>();
+
+    const SkPoint pos { AKApp::Get()->pointer().pos() };
+
+    m_menu->open(*this, SkIPoint::Make(Int32(pos.x()), Int32(pos.y())), event, [this, column](ContextMenu &menu){
+        menu.addAction("Right Size This Column", [this, column]{ content.columns.rightSize(column); });
+        menu.addAction("Right Size All Columns Individually", [this]{ content.columns.rightSizeAll(); });
+        menu.addAction("Right Size All Columns Equally", [this]{ content.columns.rightSizeEqually(); });
+    });
+}
+
 void FolderWindow::openFavoriteMenu(const fs::path &folder, const CZPointerButtonEvent &event) noexcept
 {
     if (!m_menu)
@@ -2682,6 +3440,33 @@ void FolderWindow::openFavoriteMenu(const fs::path &folder, const CZPointerButto
         menu.addAction("Open in New Window", [folder]{ GetDesk()->openFolder(folder, true); });
         menu.addDivider();
         menu.addAction("Remove from Sidebar", [folder]{ GetDesk()->removeFavorite(folder); });
+    });
+}
+
+void FolderWindow::openPathMenu(const DeskEntry &entry, const CZPointerButtonEvent &event) noexcept
+{
+    if (!m_menu)
+        m_menu = std::make_unique<ContextMenu>();
+
+    const SkPoint pos { AKApp::Get()->pointer().pos() };
+
+    m_menu->open(*this, SkIPoint::Make(Int32(pos.x()), Int32(pos.y())), event, [this, entry](ContextMenu &menu){
+        const fs::path path { entry.path };
+
+        if (entry.isFolder())
+        {
+            menu.addAction("Open", [this, path]{ go(path); });
+            menu.addAction("Open in New Window", [path]{ GetDesk()->openFolder(path, true); });
+            menu.addDivider();
+            menu.addAction("Get Info", [path]{ GetDesk()->showInfo(path); });
+            menu.addAction("Launch Terminal from Here", [path]{ GetDesk()->openTerminal(path); });
+        }
+        else
+        {
+            menu.addAction("Open", [this]{ openSelection(); });
+            menu.addDivider();
+            menu.addAction("Get Info", [path]{ GetDesk()->showInfo(path); });
+        }
     });
 }
 

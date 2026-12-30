@@ -9,6 +9,7 @@
 #include <CZ/AK/Nodes/AKContainer.h>
 #include <CZ/AK/Nodes/AKImageFrame.h>
 #include <CZ/AK/Nodes/AKText.h>
+#include <CZ/AK/Nodes/AKFontIcon.h>
 
 /**
  * @brief A file in the list view of a folder window (see FolderWindow), like a row of Finder's list
@@ -35,6 +36,12 @@ public:
     /// Highlighted (like selected) while files dragged over it would drop into it.
     void setDropTarget(bool target) noexcept;
 
+    /// An arrow at its right: a folder, whose files are shown in the next column (see ColumnsView).
+    void setArrow(bool arrow) noexcept;
+
+    /// Selected in gray even if the window is active: its column isn't the one with the keyboard.
+    void setEmphasized(bool emphasized) noexcept;
+
     /// Whether @p pos (surface coordinates) is over its icon or the text of its name.
     bool nameContains(const SkPoint &pos) const noexcept;
     bool selected() const noexcept { return m_selected; }
@@ -54,6 +61,7 @@ public:
     AKText size { "", &sizeBox };
     AKContainer kindBox { YGFlexDirectionRow, false, this };
     AKText kind { "", &kindBox };
+    AKFontIcon arrow { "chevron_right", 16, this };
 
 protected:
     void windowStateEvent(const CZWindowStateEvent &e) override;
@@ -67,7 +75,7 @@ private:
     DeskEntry m_entry;
     ItemImage m_image { [this]{ updateImage(); } };
     std::filesystem::path m_imagePath; // The file its image is of
-    bool m_selected { false }, m_dropTarget { false };
+    bool m_selected { false }, m_dropTarget { false }, m_emphasized { true };
 };
 
 #endif // FOLDERLISTROW_H

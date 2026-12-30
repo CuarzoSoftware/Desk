@@ -91,6 +91,25 @@ constexpr Int32 DESK_LIST_HEADER_HEIGHT { 26 };
 constexpr Int32 DESK_LIST_FONT_SIZE     { 14 };
 constexpr Int32 DESK_WINDOW_LIST_INSET  { 8 };   // The list's content padding (rows inset from the edges)
 
+// Column view (see ColumnsView)
+constexpr Int32 DESK_COLUMN_WIDTH       { 220 }; // A column's, until it's resized
+constexpr Int32 DESK_COLUMN_WIDTH_MIN   { 120 };
+constexpr Int32 DESK_COLUMN_WIDTH_MAX   { 1000 };
+constexpr Int32 DESK_COLUMN_PADDING     { 6 };   // Around the rows
+constexpr Int32 DESK_COLUMN_ROW_HEIGHT  { 24 };  // At DESK_LIST_FONT_SIZE
+constexpr Int32 DESK_PREVIEW_WIDTH      { 260 }; // The preview column (at least), and the gallery's pane until it's resized
+constexpr Int32 DESK_PREVIEW_WIDTH_MIN  { 180 };
+constexpr Int32 DESK_PREVIEW_WIDTH_MAX  { 1000 };
+
+// Gallery view (see GalleryView)
+constexpr Int32 DESK_GALLERY_THUMBNAIL_SIZE { 48 };
+constexpr Int32 DESK_GALLERY_THUMBNAIL_SIZES[] { 32, 40, 48, 56, 64, 80, 96, 128 };
+constexpr Int32 DESK_GALLERY_TEXT_SIZE  { 12 };
+constexpr Int32 DESK_GALLERY_GAP        { 4 };   // Between the thumbnails
+constexpr Int32 DESK_GALLERY_PADDING    { 8 };   // Around them
+constexpr Int32 DESK_GALLERY_BAR_ROOM   { 8 };   // Below them, so the scroll bar doesn't cover them
+constexpr Int32 DESK_GALLERY_IMAGE_MIN  { 120 }; // The large image's width (at least) next to the pane
+
 // Icons in windows: a faint shadow (over a plain background, not a picture), at DESK_ICON_SIZE_DEFAULT
 constexpr SkColor  DESK_WINDOW_ICON_SHADOW_COLOR    { 0x40000000 };
 constexpr SkScalar DESK_WINDOW_ICON_SHADOW_RADIUS   { 6.f };

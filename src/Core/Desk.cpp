@@ -13,6 +13,10 @@
 #include <Surfaces/Background.h>
 #include <Core/MenuBar.h>
 #include <Core/PromisedFiles.h>
+#include <Core/AppImage.h>
+#include <CZ/AK/AKTheme.h>
+#include <CZ/Marco/Roles/MDialog.h>
+#include <sys/stat.h>
 #include <Core/MountsWatcher.h>
 #include <Window/FolderWindow.h>
 #include <Window/InfoWindow.h>
@@ -116,6 +120,7 @@ Desk::Desk() noexcept
 Desk::~Desk() noexcept
 {
     autoMounter.reset();
+    m_appDialog.reset();
     m_wallpaper.reset();
     m_fileChooser.reset();
     archiver.reset();
@@ -1122,6 +1127,16 @@ std::string Desk::FormatBytes(UInt64 bytes) noexcept
     return buf;
 }
 
+std::string DeskEntry::kindTitle() const noexcept
+{
+    std::string title { !kindName.empty() ? kindName : kind == Kind::Volume || mimeType == "inode/directory" ? "Folder" : "Document" };
+
+    if (title.front() >= 'a' && title.front() <= 'z')
+        title.front() = char(title.front() - 'a' + 'A');
+
+    return title;
+}
+
 std::string Desk::FormatDate(std::time_t time, bool relative) noexcept
 {
     if (time == 0)
@@ -1182,6 +1197,7 @@ std::unordered_set<std::string> Desk::open(const std::vector<const DeskEntry*> &
 {
     std::unordered_set<std::string> fromIcon;
     std::vector<std::pair<std::shared_ptr<const XDGDesktopEntry>, std::vector<fs::path>>> byApp; // In selection order
+    std::vector<fs::path> appImages;
 
     for (const DeskEntry *e : entries)
     {
@@ -1203,6 +1219,12 @@ std::unordered_set<std::string> Desk::open(const std::vector<const DeskEntry*> &
             if (openFolder(e->path, false, {}, {}, origin))
                 fromIcon.insert(e->path.string());
 
+            continue;
+        }
+
+        if (AppImage::Is(e->mimeType))
+        {
+            appImages.push_back(e->path);
             continue;
         }
 
@@ -1239,7 +1261,73 @@ std::unordered_set<std::string> Desk::open(const std::vector<const DeskEntry*> &
     for (const auto &[app, files] : byApp)
         launch(app, files);
 
+    if (!appImages.empty())
+        openAppImages(appImages);
+
     return fromIcon;
+}
+
+void Desk::openAppImages(const std::vector<fs::path> &files) noexcept
+{
+    std::vector<fs::path> notAllowed;
+
+    for (const auto &file : files)
+    {
+        if (!AppImage::IsProgram(file))
+            showAppFailure(file, "It’s damaged or incomplete.");
+        else if (access(file.c_str(), X_OK) == 0)
+        {
+            Log(CZInfo, CZLN, "Launching {}", file.string());
+            launch(AppImage::Launcher(file));
+        }
+        else
+            notAllowed.push_back(file);
+    }
+
+    if (notAllowed.empty())
+        return;
+
+    // Just downloaded: they can't be run until the user says so, once
+    const bool one { notAllowed.size() == 1 };
+    m_appDialog = std::make_unique<MDialog>(one ? "Are you sure you want to open “" + notAllowed.front().filename().string() + "”?" :
+                                                  "Are you sure you want to open these " + std::to_string(notAllowed.size()) + " apps?",
+                                            one ? "It’s an app that isn’t allowed to run yet. Open it only if you trust where it came from." :
+                                                  "They aren’t allowed to run yet. Open them only if you trust where they came from.");
+    m_appDialog->setIcon("apps", AKTheme::SystemGray);
+    m_appDialog->addButton("Cancel", MDialog::Role::Cancel);
+    m_appDialog->addButton("Open", MDialog::Role::Default, [this, notAllowed]{
+        std::vector<fs::path> failed;
+
+        for (const auto &file : notAllowed)
+        {
+            struct stat info;
+
+            if (stat(file.c_str(), &info) == 0 && chmod(file.c_str(), (info.st_mode & 07777) | S_IXUSR) == 0 && access(file.c_str(), X_OK) == 0)
+                launch(AppImage::Launcher(file));
+            else
+                failed.push_back(file);
+        }
+
+        // Later: this dialog is still open
+        if (!failed.empty())
+            CZTimer::OneShot(0, [this, file = failed.front()](CZTimer*){
+                showAppFailure(file, "It isn’t allowed to run from the folder or disk it’s in. Copy it to another one and try again.");
+            });
+
+        return true;
+    });
+    m_appDialog->open();
+    m_appDialog->activate();
+}
+
+void Desk::showAppFailure(const fs::path &file, const std::string &reason) noexcept
+{
+    Log(CZWarning, CZLN, "Can't launch {}: {}", file.string(), reason);
+    m_appDialog = std::make_unique<MDialog>("“" + file.filename().string() + "” can’t be opened", reason);
+    m_appDialog->setIcon("error", AKTheme::SystemGray);
+    m_appDialog->addButton("OK", MDialog::Role::Default);
+    m_appDialog->open();
+    m_appDialog->activate();
 }
 
 void Desk::openWith(const DeskEntry &entry, std::shared_ptr<const XDGDesktopEntry> app) noexcept
@@ -1908,7 +1996,8 @@ void Desk::settingsFileChanged() noexcept
         onEntriesChanged.notify();
     }
 
-    if (old.iconView != settings.iconView || old.listOptions != settings.listOptions || old.folders != settings.folders)
+    if (old.iconView != settings.iconView || old.listOptions != settings.listOptions || old.columnView != settings.columnView ||
+        old.galleryView != settings.galleryView || old.folders != settings.folders)
         onViewOptionsChanged.notify();
 
     if (old.icons != settings.icons || old.positions != settings.positions)

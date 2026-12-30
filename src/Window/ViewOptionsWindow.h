@@ -31,11 +31,13 @@ class FolderWindow;
  * - The desktop: Sort By, icon size, grid spacing, text size, label position, item info and
  *   preview. They're only the desktop's.
  * - A folder as icons: the same and the background (a color or a picture). As a list: icon and
- *   text sizes, the columns shown, relative dates, folder sizes and preview. In both, whether the
- *   folder always opens in that view (and the folders in it).
+ *   text sizes, the columns shown, relative dates, folder sizes and preview. As a gallery: the
+ *   thumbnails' size, names and preview, and whether the details are shown. In all of them,
+ *   whether the folder always opens in that view (and the folders in it).
+ * - As columns: text size, icons, preview and the preview column. They're every folder's.
  *
- * What's changed for a folder is only for it. Use as Defaults makes it the options of all the
- * folders without their own.
+ * What's changed for a folder is only for it (not the columns'). Use as Defaults makes it the options
+ * of all the folders without their own.
  */
 class ViewOptionsWindow final : public MPanelWindow
 {
@@ -55,7 +57,7 @@ protected:
     void keyboardKeyEvent(const CZKeyboardKeyEvent &e) override;
 
 private:
-    enum class Mode { Desktop, Icons, List };
+    enum class Mode { Desktop, Icons, List, Columns, Gallery };
 
     // Controls with a line below them (hidden with them)
     struct Section : public AKContainer
@@ -105,6 +107,8 @@ private:
     void changeIcons(const std::function<void(IconOptions &options)> &change, bool save = true) noexcept;
     void changeIconView(const std::function<void(IconViewOptions &options)> &change, bool save = true) noexcept;
     void changeList(const std::function<void(ListViewOptions &options)> &change) noexcept;
+    void changeColumns(const std::function<void(ColumnViewOptions &options)> &change) noexcept;
+    void changeGallery(const std::function<void(GalleryViewOptions &options)> &change, bool save = true) noexcept;
     void choosePicture() noexcept;
 
     CZWeak<FolderWindow> m_window;
@@ -125,6 +129,7 @@ private:
 
     Section m_sizes { &m_body };
     SliderRow m_iconSize { "Icon size:", "image", &m_sizes.rows };
+    SliderRow m_thumbnailSize { "Thumbnail size:", "image", &m_sizes.rows };
     SliderRow m_gridSpacing { "Grid spacing:", "grid_on", &m_sizes.rows };
     AKRadioButton::Group m_listIconSize;
     Row m_listIconRow { "Icon size:", &m_sizes.rows };
@@ -151,7 +156,10 @@ private:
     AKCheckBox m_relativeDates { "Use relative dates", false, &m_show.rows };
     AKCheckBox m_calculateSizes { "Calculate all sizes", false, &m_show.rows };
     AKCheckBox m_itemInfo { "Show item info", false, &m_show.rows };
+    AKCheckBox m_icons { "Show icons", false, &m_show.rows };
     AKCheckBox m_preview { "Show icon preview", false, &m_show.rows };
+    AKCheckBox m_previewColumn { "Show preview column", false, &m_show.rows };
+    AKCheckBox m_names { "Show filename", false, &m_show.rows };
 
     Section m_background { &m_body };
     Row m_backgroundTitle { "Background:", &m_background.rows };

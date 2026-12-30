@@ -46,8 +46,10 @@ std::shared_ptr<RImage> ItemImage::get(const DeskEntry &entry, Int32 size, bool 
     m_isThumbnail = false;
     m_waitingIcon = false;
 
+    const bool logo { Assets::HasLogo(entry.mimeType) };
+
     // The themed icon, drawn (through the AssetBroker) at the exact size it's shown at
-    if (!preview || entry.kind != DeskEntry::Kind::File || entry.launcher || !Assets::HasPreview(entry.mimeType))
+    if ((!preview && !logo) || entry.kind != DeskEntry::Kind::File || entry.launcher || !Assets::HasPreview(entry.mimeType))
     {
         cancel();
         m_path.clear();
@@ -71,7 +73,7 @@ std::shared_ptr<RImage> ItemImage::get(const DeskEntry &entry, Int32 size, bool 
 
         if (auto thumbnail { assets.thumbnail(entry.path, pixels, entry.mimeType) })
         {
-            m_isThumbnail = true;
+            m_isThumbnail = !logo;
             return thumbnail;
         }
 
@@ -81,7 +83,7 @@ std::shared_ptr<RImage> ItemImage::get(const DeskEntry &entry, Int32 size, bool 
     // Meanwhile: the smaller one it had, or its icon
     if (auto smaller { assets.cachedThumbnail(entry.path) })
     {
-        m_isThumbnail = true;
+        m_isThumbnail = !logo;
         return smaller;
     }
 

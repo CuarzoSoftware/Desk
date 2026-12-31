@@ -15,6 +15,7 @@
 #include <CZ/Core/Events/CZWindowStateEvent.h>
 #include <CZ/Core/Events/CZPointerMoveEvent.h>
 #include <CZ/Core/CZEase.h>
+#include <CZ/XDG/XDGUri.h>
 #include <CZ/Marco/MDNDOffer.h>
 #include <CZ/Ream/RImage.h>
 #include <CZ/XDG/XDGDesktopEntry.h>
@@ -2395,7 +2396,7 @@ void FolderWindow::startDrag(size_t grabbed) noexcept
             if (mimeType != "text/uri-list")
                 return;
 
-            const std::string uris { Desk::URIList(GetDesk()->dragFiles()) };
+            const std::string uris { XDGUri::List(GetDesk()->dragFiles()) };
             [[maybe_unused]] const auto written { write(fd, uris.data(), uris.size()) };
         };
     }

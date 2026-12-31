@@ -6,6 +6,7 @@
 #include <Surfaces/Background.h>
 #include <CZ/Marco/MApp.h>
 #include <CZ/XDG/XDGDesktopEntry.h>
+#include <CZ/XDG/XDGUserDirs.h>
 #include <algorithm>
 
 namespace fs = std::filesystem;
@@ -154,15 +155,15 @@ MenuBar::MenuBar() noexcept
     MCommands::Menu go { "Go", {} };
 
     for (const auto &[title, shortcut, path] : {
-            std::tuple { "Documents", "⌃⇧O", desk->userDir("DOCUMENTS", "Documents") },
+            std::tuple { "Documents", "⌃⇧O", XDGUserDirs::Get(XDGUserDirs::Documents) },
             std::tuple { "Desktop", "⌃⇧D", desk->desktopDir() },
-            std::tuple { "Downloads", "⌃⇧L", desk->userDir("DOWNLOAD", "Downloads") },
+            std::tuple { "Downloads", "⌃⇧L", XDGUserDirs::Get(XDGUserDirs::Downloads) },
             std::tuple { "Home", "⌃⇧H", fs::path(desk->xdgkit->homeDir()) },
             std::tuple { "Computer", "⌃⇧C", fs::path("/") },
             std::tuple { "-", "", fs::path() },
-            std::tuple { "Pictures", "", desk->userDir("PICTURES", "Pictures") },
-            std::tuple { "Music", "", desk->userDir("MUSIC", "Music") },
-            std::tuple { "Videos", "", desk->userDir("VIDEOS", "Videos") } })
+            std::tuple { "Pictures", "", XDGUserDirs::Get(XDGUserDirs::Pictures) },
+            std::tuple { "Music", "", XDGUserDirs::Get(XDGUserDirs::Music) },
+            std::tuple { "Videos", "", XDGUserDirs::Get(XDGUserDirs::Videos) } })
     {
         if (!path.empty())
             c.add(title, title, shortcut, [desk, path]{ desk->openFolder(path); });
@@ -173,19 +174,12 @@ MenuBar::MenuBar() noexcept
     c.add("Trash", "Trash", "", [desk]{ desk->openTrash(); });
     go.items.insert(go.items.end(), { "-", "Trash" });
 
-    desk->marco->setAbout(MAboutWindow::Info {
-        .name = "Desk",
-        .version = APP_VERSION,
-        .description = "The desktop: its background, its icons, and windows to browse and organize your files.",
-        .details = {
-            { "Developer", "Eduardo Hopperdietzel" },
-            { "Contact", "ehopperdietzel@gmail.com", "mailto:ehopperdietzel@gmail.com" },
-            { "Source Code", "github.com/CuarzoSoftware/Desk", "https://github.com/CuarzoSoftware/Desk" },
-            { "Report a Bug", "Issues on GitHub", "https://github.com/CuarzoSoftware/Desk/issues" },
-            { "License", "GNU LGPL 2.1", "https://github.com/CuarzoSoftware/Desk/blob/main/LICENSE" },
-            { "Part of", "Cuarzo Desktop", "https://github.com/CuarzoSoftware/Cuarzo" } },
-        .copyright = "Copyright © 2026 Eduardo Hopperdietzel",
-        .icon = "system-file-manager" });
+    MAboutWindow::Info about { MAboutWindow::Info::Cuarzo("Desk") };
+    about.name = "Desk";
+    about.version = APP_VERSION;
+    about.description = "The desktop: its background, its icons, and windows to browse and organize your files.";
+    about.icon = "system-file-manager";
+    desk->marco->setAbout(about);
 
     // The app menu's Quit doesn't apply: the desktop is always there (like Finder by default)
     desk->marco->setQuitHandler([]{ Log(CZInfo, CZLN, "Ignoring Quit: the desktop keeps running"); });

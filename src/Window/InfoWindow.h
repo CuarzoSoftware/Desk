@@ -42,7 +42,7 @@
  *   disk's format, capacity and free space.
  * - **Name & Extension**: the file name, renamed with Enter (see Desk::rename()).
  * - **Open with**: the app that opens it, chosen among those that can; Change All makes it the
- *   default one for every file of its type (`xdg-mime default`).
+ *   default one for every file of its type.
  * - **Preview**: its picture (or icon), big.
  * - **Sharing & Permissions**: what the owner, the group and everyone else can do, changed by the
  *   owner (chmod).

@@ -169,13 +169,6 @@ public:
     /// is), empty if it isn't one.
     static std::filesystem::path PathFromURI(const std::string &uri) noexcept;
 
-    /// "file://..." lines (text/uri-list) for @p files, percent-encoded.
-    static std::string URIList(const std::vector<std::filesystem::path> &files) noexcept;
-
-    /// An XDG user directory (user-dirs.dirs key without the XDG_/_DIR, e.g. "DOCUMENTS"), or
-    /// ~/@p fallback.
-    std::filesystem::path userDir(const std::string &key, const std::string &fallback) const noexcept;
-
     /// Height of Firmament's top bar (its size setting is followed live).
     Int32 topbarHeight() const noexcept;
 
@@ -372,9 +365,6 @@ public:
 
     /// Runs a command (argv) detached.
     static bool Spawn(const std::vector<std::string> &argv) noexcept;
-
-    /// E.g. "1.2 GB" (decimal units, like Finder).
-    static std::string FormatBytes(UInt64 bytes) noexcept;
 
     /// E.g. "Today at 10:32", "Yesterday at 18:05", "3 Nov 2026 at 09:14" (like Finder's lists).
     /// Without @p relative, always the date.

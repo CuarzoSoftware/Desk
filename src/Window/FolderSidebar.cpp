@@ -6,6 +6,8 @@
 #include <CZ/AK/AKScene.h>
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
 #include <CZ/Core/Events/CZPointerMoveEvent.h>
+#include <CZ/Core/Utils/CZPaths.h>
+#include <CZ/XDG/XDGUserDirs.h>
 #include <linux/input-event-codes.h>
 
 namespace fs = std::filesystem;
@@ -74,32 +76,11 @@ FolderSidebar::FolderSidebar(AKNode *parent) noexcept : MSidebar(parent)
 // "applications" in $XDG_DATA_HOME (~/.local/share) or one of $XDG_DATA_DIRS (/usr/local/share:/usr/share)
 static bool IsApplicationsDir(const fs::path &dir) noexcept
 {
-    std::vector<fs::path> dataDirs { "/usr/share" };
-
-    if (const char *home { std::getenv("XDG_DATA_HOME") }; home && *home)
-        dataDirs.emplace_back(home);
-    else if (const char *user { std::getenv("HOME") }; user && *user)
-        dataDirs.emplace_back(fs::path(user) / ".local/share");
-
-    const char *dirs { std::getenv("XDG_DATA_DIRS") };
-    std::string list { dirs && *dirs ? dirs : "/usr/local/share:/usr/share" };
-    size_t start { 0 };
-
-    while (start <= list.size())
-    {
-        const size_t end { std::min(list.find(':', start), list.size()) };
-
-        if (end > start)
-            dataDirs.emplace_back(list.substr(start, end - start));
-
-        start = end + 1;
-    }
-
-    for (const auto &data : dataDirs)
+    for (const auto &data : CZPaths::DataDirs())
         if (FolderWindow::Normalized(data / "applications") == dir)
             return true;
 
-    return false;
+    return FolderWindow::Normalized("/usr/share/applications") == dir;
 }
 
 void FolderSidebar::updateFavorites() noexcept
@@ -111,11 +92,11 @@ void FolderSidebar::updateFavorites() noexcept
     const std::pair<fs::path, std::pair<std::string, const char*>> known[] {
         { home, { desk->xdgkit->username(), "home" } },
         { FolderWindow::Normalized(desk->desktopDir()), { "Desktop", "desktop_windows" } },
-        { FolderWindow::Normalized(desk->userDir("DOCUMENTS", "Documents")), { "Documents", "description" } },
-        { FolderWindow::Normalized(desk->userDir("DOWNLOAD", "Downloads")), { "Downloads", "download" } },
-        { FolderWindow::Normalized(desk->userDir("PICTURES", "Pictures")), { "Pictures", "image" } },
-        { FolderWindow::Normalized(desk->userDir("MUSIC", "Music")), { "Music", "music_note" } },
-        { FolderWindow::Normalized(desk->userDir("VIDEOS", "Videos")), { "Videos", "movie" } } };
+        { FolderWindow::Normalized(XDGUserDirs::Get(XDGUserDirs::Documents)), { "Documents", "description" } },
+        { FolderWindow::Normalized(XDGUserDirs::Get(XDGUserDirs::Downloads)), { "Downloads", "download" } },
+        { FolderWindow::Normalized(XDGUserDirs::Get(XDGUserDirs::Pictures)), { "Pictures", "image" } },
+        { FolderWindow::Normalized(XDGUserDirs::Get(XDGUserDirs::Music)), { "Music", "music_note" } },
+        { FolderWindow::Normalized(XDGUserDirs::Get(XDGUserDirs::Videos)), { "Videos", "movie" } } };
 
     favorites.clear();
     m_looks.clear();

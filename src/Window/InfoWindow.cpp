@@ -7,6 +7,7 @@
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
 #include <CZ/Core/Events/CZWindowStateEvent.h>
 #include <CZ/Core/Events/CZLayoutEvent.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <CZ/Ream/RImage.h>
 #include <CZ/XDG/XDGDesktopEntry.h>
 #include <CZ/skia/codec/SkCodec.h>
@@ -15,11 +16,9 @@
 #include <linux/input-event-codes.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
-#include <sys/wait.h>
 #include <fcntl.h>
 #include <grp.h>
 #include <pwd.h>
-#include <spawn.h>
 #include <unistd.h>
 #include <cerrno>
 #include <cmath>
@@ -27,8 +26,6 @@
 #include <thread>
 
 namespace fs = std::filesystem;
-
-extern char **environ;
 
 /// E.g. 102245719 → "102,245,719"
 static std::string GroupDigits(UInt64 value) noexcept
@@ -56,7 +53,7 @@ static std::string FullDate(std::time_t time) noexcept
 
 static std::string SizeText(UInt64 bytes, UInt64 onDisk) noexcept
 {
-    return GroupDigits(bytes) + (bytes == 1 ? " byte (" : " bytes (") + Desk::FormatBytes(onDisk) + " on disk)";
+    return GroupDigits(bytes) + (bytes == 1 ? " byte (" : " bytes (") + CZStringUtils::FormatBytes(onDisk) + " on disk)";
 }
 
 /// Read & Write, Read only, Write only, No Access (the choices of a privilege pop-up) for rwx bits.
@@ -326,11 +323,11 @@ void InfoWindow::refresh() noexcept
             const UInt64 available { UInt64(vfs.f_bavail) * vfs.f_frsize };
             const UInt64 free { UInt64(vfs.f_bfree) * vfs.f_frsize };
             m_bytes = m_onDisk = capacity;
-            size.setText(Desk::FormatBytes(capacity));
+            size.setText(CZStringUtils::FormatBytes(capacity));
             sizeRow.setLabel("Capacity:");
-            sizeRow.setValue(GroupDigits(capacity) + " bytes (" + Desk::FormatBytes(capacity) + ")");
-            addInfo("Available:", Desk::FormatBytes(available));
-            addInfo("Used:", Desk::FormatBytes(capacity > free ? capacity - free : 0));
+            sizeRow.setValue(GroupDigits(capacity) + " bytes (" + CZStringUtils::FormatBytes(capacity) + ")");
+            addInfo("Available:", CZStringUtils::FormatBytes(available));
+            addInfo("Used:", CZStringUtils::FormatBytes(capacity > free ? capacity - free : 0));
         }
 
         addInfo("Format:", m_entry.fsType);
@@ -433,7 +430,7 @@ void InfoWindow::showSize() noexcept
 {
     if (!m_folderSize)
     {
-        size.setText(Desk::FormatBytes(m_bytes));
+        size.setText(CZStringUtils::FormatBytes(m_bytes));
         sizeRow.setValue(SizeText(m_bytes, m_onDisk));
         return;
     }
@@ -446,7 +443,7 @@ void InfoWindow::showSize() noexcept
         m_sizeKnown = true;
         m_bytes = bytes;
         m_onDisk = onDisk;
-        size.setText(Desk::FormatBytes(bytes));
+        size.setText(CZStringUtils::FormatBytes(bytes));
         sizeRow.setValue(SizeText(bytes, onDisk) + " for " + GroupDigits(items) + (items == 1 ? " item" : " items"));
         fit(); // The value may wrap now
         return;
@@ -459,8 +456,8 @@ void InfoWindow::showSize() noexcept
         return;
 
     // Growing meanwhile, like Finder
-    size.setText(bytes == 0 ? "--" : Desk::FormatBytes(bytes));
-    sizeRow.setValue(bytes == 0 ? "Calculating…" : "Calculating… (" + Desk::FormatBytes(bytes) + " so far)");
+    size.setText(bytes == 0 ? "--" : CZStringUtils::FormatBytes(bytes));
+    sizeRow.setValue(bytes == 0 ? "Calculating…" : "Calculating… (" + CZStringUtils::FormatBytes(bytes) + " so far)");
 }
 
 /* ----------------------------------------- Images ----------------------------------------- */
@@ -542,20 +539,14 @@ void InfoWindow::applyDefaultApp() noexcept
         return;
 
     const std::string desktopFile { m_apps[index]->id + ".desktop" };
-    const char *argv[] { "xdg-mime", "default", desktopFile.c_str(), m_entry.mimeType.c_str(), nullptr };
-    pid_t pid { 0 };
-    int status { -1 };
 
-    // Waited for (it's quick): the apps are read again right after
-    if (posix_spawnp(&pid, argv[0], nullptr, nullptr, const_cast<char *const *>(argv), environ) != 0 ||
-        waitpid(pid, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+    if (!GetDesk()->xdgkit->mimeDatabase().setDefaultApp(m_apps[index]->id, { m_entry.mimeType }))
     {
-        Log(CZError, CZLN, "Can't make {} the default app for {} (xdg-mime failed)", desktopFile, m_entry.mimeType);
+        Log(CZError, CZLN, "Can't make {} the default app for {}", desktopFile, m_entry.mimeType);
         return;
     }
 
     Log(CZInfo, CZLN, "{} is now the default app for {}", desktopFile, m_entry.mimeType);
-    GetDesk()->xdgkit->mimeDatabase().reload();
     m_apps.clear();
     updateOpenWith();
 }

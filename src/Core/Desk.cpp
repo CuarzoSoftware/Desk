@@ -1,4 +1,3 @@
-#include <sys/stat.h>
 #include <CZ/Marco/MApp.h>
 #include <CZ/Core/Utils/CZProcess.h>
 #include <Core/Desk.h>
@@ -27,6 +26,8 @@
 #include <CZ/XDG/XDGMimeDatabase.h>
 #include <CZ/XDG/XDGTerminal.h>
 #include <CZ/XDG/XDGTrash.h>
+#include <CZ/XDG/XDGUri.h>
+#include <CZ/Core/Utils/CZFileUtils.h>
 #include <thread>
 #include <cmath>
 #include <CZ/XDG/XDGINI.h>
@@ -38,10 +39,10 @@
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
 #include <chrono>
-#include <poll.h>
 #include <string_view>
 #include <CZ/Core/CZEventSource.h>
 #include <CZ/Core/CZBus.h>
+#include <CZ/XDG/XDGUserDirs.h>
 #include <systemd/sd-bus.h>
 #include <algorithm>
 #include <cctype>
@@ -53,7 +54,6 @@
 #include <sstream>
 #include <sys/inotify.h>
 #include <sys/syscall.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
@@ -571,46 +571,9 @@ static int OpenTrashMethod(sd_bus_message *m, void *, sd_bus_error *)
  * folder"). URIs are file:// URIs; the startup id is an activation token.
  */
 
-// file:///home/user/My%20File → /home/user/My File (empty if not a local file URI)
-static fs::path PathFromURI(const std::string &uri) noexcept
-{
-    std::string_view rest { uri };
-
-    if (rest.starts_with("file://"))
-        rest.remove_prefix(7);
-    else if (!rest.starts_with("/"))
-        return {};
-
-    // file://localhost/path
-    if (!rest.starts_with("/"))
-    {
-        const auto slash { rest.find('/') };
-
-        if (slash == std::string_view::npos || rest.substr(0, slash) != "localhost")
-            return {};
-
-        rest.remove_prefix(slash);
-    }
-
-    std::string path;
-
-    for (size_t i = 0; i < rest.size(); i++)
-    {
-        if (rest[i] == '%' && i + 2 < rest.size() && std::isxdigit((unsigned char)rest[i + 1]) && std::isxdigit((unsigned char)rest[i + 2]))
-        {
-            path += char(std::stoi(std::string(rest.substr(i + 1, 2)), nullptr, 16));
-            i += 2;
-        }
-        else
-            path += rest[i];
-    }
-
-    return fs::path(path).lexically_normal();
-}
-
 fs::path Desk::PathFromURI(const std::string &uri) noexcept
 {
-    return ::PathFromURI(uri);
+    return (uri.starts_with('/') ? fs::path(uri) : XDGUri::ToPath(uri)).lexically_normal();
 }
 
 enum class ShowMode { Folders, Items, Properties };
@@ -651,7 +614,7 @@ static int ShowURIs(sd_bus_message *m, ShowMode mode)
             continue;
         }
 
-        const fs::path path { PathFromURI(uri) };
+        const fs::path path { Desk::PathFromURI(uri) };
 
         if (path.empty())
         {
@@ -744,46 +707,9 @@ void Desk::initBus() noexcept
 
 /* ------------------------------------ Desktop folder ------------------------------------- */
 
-fs::path Desk::userDir(const std::string &key, const std::string &fallback) const noexcept
-{
-    const fs::path home { xdgkit->homeDir() };
-    fs::path configHome { home / ".config" };
-
-    if (const char *env { getenv("XDG_CONFIG_HOME") }; env && env[0] == '/')
-        configHome = env;
-
-    // user-dirs.dirs: XDG_DESKTOP_DIR="$HOME/Desktop"
-    const std::string prefix { "XDG_" + key + "_DIR=" };
-    std::ifstream in { configHome / "user-dirs.dirs" };
-    std::string line;
-    fs::path dir;
-
-    while (std::getline(in, line))
-    {
-        if (!line.starts_with(prefix))
-            continue;
-
-        std::string value { line.substr(prefix.size()) };
-
-        if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
-            value = value.substr(1, value.size() - 2);
-
-        if (value.starts_with("$HOME"))
-            dir = home / value.substr(value.size() > 5 && value[5] == '/' ? 6 : 5);
-        else if (!value.empty() && value.front() == '/')
-            dir = value;
-    }
-
-    // Pointing at $HOME means "disabled".
-    if (dir.empty() || dir == home)
-        dir = home / fallback;
-
-    return dir;
-}
-
 void Desk::initDesktopDir() noexcept
 {
-    m_desktopDir = userDir("DESKTOP", "Desktop");
+    m_desktopDir = XDGUserDirs::Get(XDGUserDirs::Desktop);
     std::error_code ec;
     fs::create_directories(m_desktopDir, ec);
     Log(CZInfo, CZLN, "Desktop folder: {}", m_desktopDir.string());
@@ -1104,28 +1030,6 @@ const DeskEntry *Desk::entry(const std::string &key) const noexcept
 }
 
 /* ---------------------------------------- Actions ---------------------------------------- */
-
-std::string Desk::FormatBytes(UInt64 bytes) noexcept
-{
-    static const char *units[] { "bytes", "KB", "MB", "GB", "TB", "PB" };
-    double value { double(bytes) };
-    size_t unit { 0 };
-
-    while (value >= 1000.0 && unit + 1 < std::size(units))
-    {
-        value /= 1000.0;
-        unit++;
-    }
-
-    char buf[32];
-
-    if (unit == 0)
-        snprintf(buf, sizeof(buf), bytes == 1 ? "%llu byte" : "%llu %s", (unsigned long long)bytes, units[0]);
-    else
-        snprintf(buf, sizeof(buf), value < 10.0 ? "%.1f %s" : "%.0f %s", value, units[unit]);
-
-    return buf;
-}
 
 std::string DeskEntry::kindTitle() const noexcept
 {
@@ -1460,39 +1364,6 @@ void Desk::trash(const std::vector<const DeskEntry*> &entries) noexcept
 
 /* --------------------------------------- Drag & drop --------------------------------------- */
 
-// Reads all of @p fd (another process writes it), giving up after @p timeoutMs.
-static std::string ReadAll(Int32 fd, Int32 timeoutMs) noexcept
-{
-    std::string data;
-    const auto deadline { std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs) };
-    char buf[4096];
-
-    while (true)
-    {
-        const auto left { std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count() };
-
-        if (left <= 0)
-        {
-            Log(CZWarning, CZLN, "Timed out reading the dropped files");
-            break;
-        }
-
-        pollfd pfd { fd, POLLIN, 0 };
-
-        if (poll(&pfd, 1, Int32(left)) <= 0)
-            continue;
-
-        const ssize_t n { read(fd, buf, sizeof(buf)) };
-
-        if (n > 0)
-            data.append(buf, size_t(n));
-        else if (n == 0 || errno != EINTR)
-            break;
-    }
-
-    return data;
-}
-
 static bool IsOwnDrag(const Desk &desk, MDNDOffer &offer) noexcept
 {
     return !desk.dragFiles().empty() && (offer.hasMimeType(DESK_ITEMS_MIME_TYPE) || offer.hasMimeType(DESK_FILES_MIME_TYPE));
@@ -1528,33 +1399,6 @@ void Desk::acceptFiles(MDNDOffer &offer, bool copyByDefault) const noexcept
         offer.setActions(CZBitset<MDNDOffer::Action>(MDNDOffer::Copy | MDNDOffer::Move), copyByDefault ? MDNDOffer::Copy : MDNDOffer::Move);
 }
 
-std::string Desk::URIList(const std::vector<std::filesystem::path> &files) noexcept
-{
-    static constexpr char hex[] { "0123456789ABCDEF" };
-    std::string uris;
-
-    for (const auto &file : files)
-    {
-        std::string encoded;
-
-        for (const unsigned char c : file.string())
-        {
-            if (std::isalnum(c) || std::strchr("/-._~", c))
-                encoded += char(c);
-            else
-            {
-                encoded += '%';
-                encoded += hex[c >> 4];
-                encoded += hex[c & 0xF];
-            }
-        }
-
-        uris += "file://" + encoded + "\r\n";
-    }
-
-    return uris;
-}
-
 std::vector<std::filesystem::path> Desk::dropInto(const std::filesystem::path &dir, bool copyByDefault, MDNDOffer &offer,
                                                   std::function<void(const std::string &name)> received) noexcept
 {
@@ -1587,34 +1431,14 @@ std::vector<std::filesystem::path> Desk::receiveDrop(MDNDOffer &offer) noexcept
         if (const Int32 fd { offer.receive(offer.hasMimeType(DESK_ITEMS_MIME_TYPE) ? DESK_ITEMS_MIME_TYPE : DESK_FILES_MIME_TYPE) }; fd >= 0)
             close(fd);
     }
-    else if (const Int32 fd { offer.receive("text/uri-list") }; fd >= 0)
+    else
     {
-        // Another app: a list of URIs, one per line ('#' lines are comments). Small, written right
-        // away by the source; a short timeout in case it never does.
-        const std::string list { ReadAll(fd, 1000) };
-        close(fd);
+        // Another app: small, written right away by the source
+        bool complete { false };
+        files = offer.readFiles(1000, &complete);
 
-        size_t start { 0 };
-
-        while (start < list.size())
-        {
-            size_t end { list.find('\n', start) };
-
-            if (end == std::string::npos)
-                end = list.size();
-
-            std::string line { list.substr(start, end - start) };
-            start = end + 1;
-
-            while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
-                line.pop_back();
-
-            if (line.empty() || line.front() == '#')
-                continue;
-
-            if (auto path { PathFromURI(line) }; !path.empty())
-                files.emplace_back(std::move(path));
-        }
+        if (!complete)
+            Log(CZWarning, CZLN, "Timed out reading the dropped files");
     }
 
     offer.finish();
@@ -1646,9 +1470,9 @@ std::vector<fs::path> Desk::favorites() const noexcept
     std::vector<fs::path> dirs;
     std::error_code ec;
 
-    for (const fs::path &dir : { fs::path(xdgkit->homeDir()), desktopDir(), fs::path("/usr/share/applications"), userDir("DOCUMENTS", "Documents"),
-                                 userDir("DOWNLOAD", "Downloads"), userDir("PICTURES", "Pictures"),
-                                 userDir("MUSIC", "Music"), userDir("VIDEOS", "Videos") })
+    for (const fs::path &dir : { fs::path(xdgkit->homeDir()), desktopDir(), fs::path("/usr/share/applications"), XDGUserDirs::Get(XDGUserDirs::Documents),
+                                 XDGUserDirs::Get(XDGUserDirs::Downloads), XDGUserDirs::Get(XDGUserDirs::Pictures),
+                                 XDGUserDirs::Get(XDGUserDirs::Music), XDGUserDirs::Get(XDGUserDirs::Videos) })
     {
         const fs::path normal { NormalizedDir(dir) };
 
@@ -1732,7 +1556,7 @@ void Desk::copyFiles(const std::vector<fs::path> &files, bool cut) noexcept
     if (!clipboard || files.empty())
         return;
 
-    std::string uris { URIList(files) }; // "file://...\r\n" each
+    std::string uris { XDGUri::List(files) }; // "file://...\r\n" each
     std::string copied { cut ? "cut" : "copy" }, paths;
 
     for (size_t start { 0 }; start < uris.size();)
@@ -1773,37 +1597,8 @@ void Desk::pasteInto(const fs::path &dir) noexcept
             return;
 
         // "copy" or "cut", then a URI per line (gnome-copied-files), or only URIs ('#': comments)
-        std::vector<fs::path> files;
-        bool cut { false }, first { true };
-        size_t start { 0 };
-        const std::string &list { data->second };
-
-        while (start < list.size())
-        {
-            size_t end { list.find('\n', start) };
-
-            if (end == std::string::npos)
-                end = list.size();
-
-            std::string line { list.substr(start, end - start) };
-            start = end + 1;
-
-            while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
-                line.pop_back();
-
-            if (first && data->first == CopiedFilesMime)
-            {
-                first = false;
-                cut = line == "cut";
-                continue;
-            }
-
-            if (line.empty() || line.front() == '#')
-                continue;
-
-            if (auto path { PathFromURI(line) }; !path.empty())
-                files.emplace_back(std::move(path));
-        }
+        const bool cut { data->first == CopiedFilesMime && data->second.starts_with("cut") };
+        const std::vector<fs::path> files { XDGUri::ParseList(data->second) };
 
         if (!files.empty())
             GetDesk()->transfer(files, dir, !cut);

@@ -2,6 +2,7 @@
 #include <CZ/AssetBroker/ABCore.h>
 #include <CZ/AK/AKTheme.h>
 #include <CZ/Core/Events/CZWindowStateEvent.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <CZ/Ream/RImage.h>
 
 FolderListRow::FolderListRow(AKNode *parent) noexcept :
@@ -112,7 +113,7 @@ void FolderListRow::updateTexts() noexcept
     name.setText(m_entry.name);
     date.setText(Desk::FormatDate(m_entry.modified, m_options.relativeDates));
     const bool folder { m_entry.kind == DeskEntry::Kind::Volume || m_entry.mimeType == "inode/directory" };
-    size.setText(folder && !m_entry.sized ? "--" : Desk::FormatBytes(m_entry.size));
+    size.setText(folder && !m_entry.sized ? "--" : CZStringUtils::FormatBytes(m_entry.size));
     kind.setText(m_entry.kindTitle());
 }
 

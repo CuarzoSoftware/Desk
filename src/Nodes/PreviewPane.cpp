@@ -4,6 +4,7 @@
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
 #include <CZ/Core/Events/CZLayoutEvent.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <algorithm>
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
@@ -179,7 +180,7 @@ void PreviewPane::updateInfo() noexcept
     const std::string info { GetDesk()->details->info(m_entry) };
     std::string text { m_entry.kindTitle() };
 
-    if (const std::string size { folder ? info : m_entry.launcher ? std::string {} : Desk::FormatBytes(m_entry.size) }; !size.empty())
+    if (const std::string size { folder ? info : m_entry.launcher ? std::string {} : CZStringUtils::FormatBytes(m_entry.size) }; !size.empty())
         text += " - " + size;
 
     m_kind.setText(text);

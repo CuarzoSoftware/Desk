@@ -1,6 +1,9 @@
 #include <Core/Thumbnails.h>
 #include <Core/Log.h>
 #include <CZ/Core/CZTimer.h>
+#include <CZ/Core/Utils/CZFileUtils.h>
+#include <CZ/Core/Utils/CZPaths.h>
+#include <CZ/Core/Utils/CZProcess.h>
 #include <array>
 #include <cstring>
 #include <fcntl.h>
@@ -135,14 +138,6 @@ namespace
             s.push_back(char((v >> (8 * i)) & 0xff));
     }
 
-    std::string ReadFile(const fs::path &path) noexcept
-    {
-        std::ifstream file { path, std::ios::binary };
-        std::ostringstream data;
-        data << file.rdbuf();
-        return file ? data.str() : std::string {};
-    }
-
     // Calls @p fn(type, data offset, data size) for each chunk, false if it isn't a PNG
     bool Chunks(const std::string &png, const std::function<void(std::string_view, size_t, size_t)> &fn) noexcept
     {
@@ -241,11 +236,8 @@ namespace
 
     fs::path CacheDir() noexcept
     {
-        if (const char *cache { getenv("XDG_CACHE_HOME") }; cache && cache[0] == '/')
-            return fs::path(cache) / "thumbnails";
-
-        const char *home { getenv("HOME") };
-        return home ? fs::path(home) / ".cache/thumbnails" : fs::path {};
+        const fs::path cache { CZPaths::Cache() };
+        return cache.empty() ? cache : cache / "thumbnails";
     }
 
     struct Flavor { const char *dir; int pixels; };
@@ -316,46 +308,13 @@ namespace
         return args;
     }
 
-    bool Executable(const std::string &program) noexcept
-    {
-        if (program.empty())
-            return false;
-
-        if (program.find('/') != std::string::npos)
-            return access(program.c_str(), X_OK) == 0;
-
-        const char *path { getenv("PATH") };
-        std::stringstream dirs { path ? path : "/usr/local/bin:/usr/bin:/bin" };
-        std::string dir;
-
-        while (std::getline(dirs, dir, ':'))
-            if (!dir.empty() && access((fs::path(dir) / program).c_str(), X_OK) == 0)
-                return true;
-
-        return false;
-    }
-
     // By MIME type, the first data dir's first (user's, then the system's in XDG_DATA_DIRS order)
     const std::unordered_map<std::string, Thumbnailer> &Registry() noexcept
     {
         static const auto registry { []{
             std::unordered_map<std::string, Thumbnailer> map;
-            std::vector<fs::path> dataDirs;
 
-            if (const char *d { getenv("XDG_DATA_HOME") }; d && d[0] == '/')
-                dataDirs.emplace_back(d);
-            else if (const char *home { getenv("HOME") })
-                dataDirs.emplace_back(fs::path(home) / ".local/share");
-
-            const char *dirs { getenv("XDG_DATA_DIRS") };
-            std::stringstream list { dirs && dirs[0] ? dirs : "/usr/local/share:/usr/share" };
-            std::string dir;
-
-            while (std::getline(list, dir, ':'))
-                if (!dir.empty())
-                    dataDirs.emplace_back(dir);
-
-            for (const auto &dataDir : dataDirs)
+            for (const auto &dataDir : CZPaths::DataDirs())
             {
                 std::error_code ec;
                 std::vector<fs::path> files;
@@ -392,7 +351,7 @@ namespace
 
                     Thumbnailer t { SplitExec(exec) };
 
-                    if (t.exec.empty() || !Executable(tryExec.empty() ? t.exec.front() : tryExec))
+                    if (t.exec.empty() || CZProcess::Find(tryExec.empty() ? t.exec.front() : tryExec).empty())
                         continue;
 
                     std::stringstream mimes { types };
@@ -440,7 +399,7 @@ namespace
         while (waitpid(job->pid, &status, 0) < 0 && errno == EINTR) {}
 
         fs::path result;
-        const std::string png { WIFEXITED(status) && WEXITSTATUS(status) == 0 ? ReadFile(job->output) : std::string {} };
+        const std::string png { WIFEXITED(status) && WEXITSTATUS(status) == 0 ? CZFileUtils::Read(job->output).value_or("") : std::string {} };
         std::error_code ec;
         fs::remove(job->output, ec);
 
@@ -448,20 +407,8 @@ namespace
         if (const std::string tagged { png.empty() ? std::string {} :
                 Tagged(png, { { "Thumb::URI", job->uri }, { "Thumb::MTime", std::to_string(job->mtime) } }) }; !tagged.empty())
         {
-            const fs::path tmp { job->final.native() + ".cz-desk-" + std::to_string(getpid()) };
-
-            {
-                std::ofstream out { tmp, std::ios::binary };
-                out.write(tagged.data(), std::streamsize(tagged.size()));
-            }
-
-            chmod(tmp.c_str(), 0600);
-            fs::rename(tmp, job->final, ec);
-
-            if (!ec)
+            if (CZFileUtils::Write(job->final, tagged, { .mode = 0600 }))
                 result = job->final;
-            else
-                fs::remove(tmp, ec);
         }
 
         if (result.empty())
@@ -500,7 +447,7 @@ std::optional<fs::path> Thumbnails::Cached(const fs::path &path, int pixels) noe
         if (!fs::is_regular_file(thumb, ec))
             continue;
 
-        if (Text(ReadFile(thumb), "Thumb::MTime") == std::to_string(*mtime))
+        if (Text(CZFileUtils::Read(thumb).value_or(""), "Thumb::MTime") == std::to_string(*mtime))
             return thumb;
     }
 
@@ -620,9 +567,4 @@ int Thumbnails::Running() noexcept
 std::string Thumbnails::CacheName(const fs::path &path) noexcept
 {
     return Md5Hex(FileUri(path));
-}
-
-bool Thumbnails::IsInstalled(const std::string &program) noexcept
-{
-    return Executable(program);
 }

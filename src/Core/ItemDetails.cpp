@@ -4,6 +4,7 @@
 #include <CZ/AK/AKPicture.h>
 #include <CZ/Core/CZEventSource.h>
 #include <CZ/Core/CZTime.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <sys/eventfd.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -206,8 +207,8 @@ void ItemDetails::Read(Request &request, const std::atomic<bool> &cancelled) noe
         struct statvfs info {};
 
         if (statvfs(request.path.c_str(), &info) == 0 && info.f_blocks > 0)
-            request.text = Desk::FormatBytes(UInt64(info.f_blocks) * info.f_frsize) + ", " +
-                           Desk::FormatBytes(UInt64(info.f_bavail) * info.f_frsize) + " free";
+            request.text = CZStringUtils::FormatBytes(UInt64(info.f_blocks) * info.f_frsize) + ", " +
+                           CZStringUtils::FormatBytes(UInt64(info.f_bavail) * info.f_frsize) + " free";
 
         break;
     }

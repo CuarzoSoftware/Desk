@@ -1,5 +1,7 @@
 #include <Core/Settings.h>
 #include <Core/Log.h>
+#include <CZ/Core/Utils/CZConfigFile.h>
+#include <CZ/Core/Utils/CZFileUtils.h>
 #include <CZ/XDG/XDGINI.h>
 #include <tuple>
 #include <algorithm>
@@ -7,24 +9,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <charconv>
-#include <fstream>
-#include <pwd.h>
+#include <sstream>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
 
 fs::path Settings::FilePath() noexcept
 {
-    fs::path dir;
-
-    if (const char *config { getenv("XDG_CONFIG_HOME") }; config && config[0] == '/')
-        dir = config;
-    else if (const char *home { getenv("HOME") }; home && home[0] == '/')
-        dir = fs::path(home) / ".config";
-    else if (const passwd *pw { getpwuid(getuid()) }; pw && pw->pw_dir)
-        dir = fs::path(pw->pw_dir) / ".config";
-
-    return dir / "cz-desk" / "desk.conf";
+    return CZConfigFile::Path("cz-desk", "desk.conf");
 }
 
 // Keys are file names: keep only characters that can't confuse the INI parser.
@@ -225,8 +217,6 @@ static const char *ViewName(FolderOptions::View view) noexcept
     return "";
 }
 
-static const char *Bool(bool value) noexcept { return value ? "true" : "false"; }
-
 static std::string ColorCode(SkColor color) noexcept
 {
     char hex[8];
@@ -240,8 +230,8 @@ static void WriteIcons(std::ostream &out, const std::string &p, const IconOption
     out << p << "GridSpacing=" << o.gridSpacing << '\n'
         << p << "TextSize=" << o.textSize << '\n'
         << p << "Label=" << (o.labelRight ? "Right" : "Bottom") << '\n'
-        << p << "ItemInfo=" << Bool(o.itemInfo) << '\n'
-        << p << "Preview=" << Bool(o.preview) << '\n';
+        << p << "ItemInfo=" << CZConfigFile::Text(o.itemInfo) << '\n'
+        << p << "Preview=" << CZConfigFile::Text(o.preview) << '\n';
 }
 
 static void WriteIconView(std::ostream &out, const std::string &p, const IconViewOptions &o) noexcept
@@ -250,7 +240,7 @@ static void WriteIconView(std::ostream &out, const std::string &p, const IconVie
     out << p << "Size=" << o.iconSize << '\n';
     WriteIcons(out, p, o);
     out << p << "Sort=" << SortName(o.sort) << '\n'
-        << p << "Ascending=" << Bool(o.ascending) << '\n'
+        << p << "Ascending=" << CZConfigFile::Text(o.ascending) << '\n'
         << p << "Background=" << (o.background == Background::Color ? "Color" : o.background == Background::Picture ? "Picture" : "Default") << '\n'
         << p << "Color=" << ColorCode(o.color) << '\n';
 
@@ -269,31 +259,31 @@ static void WriteListView(std::ostream &out, const std::string &p, const ListVie
     out << p << "IconSize=" << o.iconSize << '\n'
         << p << "TextSize=" << o.textSize << '\n'
         << p << "Columns=" << columns << '\n'
-        << p << "RelativeDates=" << Bool(o.relativeDates) << '\n'
-        << p << "CalculateSizes=" << Bool(o.calculateSizes) << '\n'
-        << p << "Preview=" << Bool(o.preview) << '\n'
+        << p << "RelativeDates=" << CZConfigFile::Text(o.relativeDates) << '\n'
+        << p << "CalculateSizes=" << CZConfigFile::Text(o.calculateSizes) << '\n'
+        << p << "Preview=" << CZConfigFile::Text(o.preview) << '\n'
         << p << "Sort=" << SortName(o.sort) << '\n'
-        << p << "Ascending=" << Bool(o.ascending) << '\n';
+        << p << "Ascending=" << CZConfigFile::Text(o.ascending) << '\n';
 }
 
 static void WriteColumnView(std::ostream &out, const ColumnViewOptions &o) noexcept
 {
     out << "TextSize=" << o.textSize << '\n'
-        << "Icons=" << Bool(o.icons) << '\n'
-        << "Preview=" << Bool(o.preview) << '\n'
-        << "PreviewColumn=" << Bool(o.previewColumn) << '\n'
+        << "Icons=" << CZConfigFile::Text(o.icons) << '\n'
+        << "Preview=" << CZConfigFile::Text(o.preview) << '\n'
+        << "PreviewColumn=" << CZConfigFile::Text(o.previewColumn) << '\n'
         << "Sort=" << SortName(o.sort) << '\n'
-        << "Ascending=" << Bool(o.ascending) << '\n';
+        << "Ascending=" << CZConfigFile::Text(o.ascending) << '\n';
 }
 
 static void WriteGalleryView(std::ostream &out, const std::string &p, const GalleryViewOptions &o) noexcept
 {
     out << p << "Size=" << o.thumbnailSize << '\n'
-        << p << "Preview=" << Bool(o.preview) << '\n'
-        << p << "PreviewPane=" << Bool(o.previewPane) << '\n'
-        << p << "ShowNames=" << Bool(o.names) << '\n'
+        << p << "Preview=" << CZConfigFile::Text(o.preview) << '\n'
+        << p << "PreviewPane=" << CZConfigFile::Text(o.previewPane) << '\n'
+        << p << "ShowNames=" << CZConfigFile::Text(o.names) << '\n'
         << p << "Sort=" << SortName(o.sort) << '\n'
-        << p << "Ascending=" << Bool(o.ascending) << '\n';
+        << p << "Ascending=" << CZConfigFile::Text(o.ascending) << '\n';
 }
 
 const FolderOptions *Settings::folderOptions(const fs::path &dir) const noexcept
@@ -504,102 +494,88 @@ void Settings::load() noexcept
 void Settings::save() noexcept
 {
     const fs::path path { FilePath() };
-    std::error_code ec;
-    fs::create_directories(path.parent_path(), ec);
+    std::ostringstream out;
+    out << "[Background]\n";
+    out << "Picture=" << picture.string() << '\n';
+    if (!nightPicture.empty())
+        out << "NightPicture=" << nightPicture.string() << '\n';
+    out << "Appearance=" << (appearance == Appearance::Day ? "Day" : appearance == Appearance::Night ? "Night" : "Automatic") << '\n';
+    out << "UsePicture=" << (usePicture ? "true" : "false") << '\n';
+    out << "Fit=" << (fit == Fit::Contain ? "Contain" : fit == Fit::Fill ? "Fill" : "Cover") << '\n';
+    out << "Color=" << ColorCode(color) << "\n\n";
+    out << "[Icons]\nSize=" << icons.iconSize << '\n';
+    out << "SortBy=" << (sortBy == SortBy::Name ? "Name" : sortBy == SortBy::Kind ? "Kind" : sortBy == SortBy::Size ? "Size" : "Custom") << '\n';
+    WriteIcons(out, "", icons);
+    out << "\n[IconView]\n";
+    WriteIconView(out, "", iconView);
+    out << "\n[ListView]\n";
+    WriteListView(out, "", listOptions);
+    out << "\n[ColumnView]\n";
+    WriteColumnView(out, columnView);
+    out << "\n[GalleryView]\n";
+    WriteGalleryView(out, "", galleryView);
+    out << '\n';
 
-    // Write to a temporary file first so a crash can't leave a truncated settings file.
-    const fs::path tmp { path.string() + ".tmp" };
+    for (const auto &[dir, options] : folders)
     {
-        std::ofstream out { tmp, std::ios::trunc };
+        if (options.empty())
+            continue;
 
-        if (!out)
-        {
-            Log(CZError, CZLN, "Failed to write the settings file {}", tmp.string());
-            return;
-        }
+        out << "[Folder " << EncodeKey(dir) << "]\n";
 
-        out << "[Background]\n";
-        out << "Picture=" << picture.string() << '\n';
-        if (!nightPicture.empty())
-            out << "NightPicture=" << nightPicture.string() << '\n';
-        out << "Appearance=" << (appearance == Appearance::Day ? "Day" : appearance == Appearance::Night ? "Night" : "Automatic") << '\n';
-        out << "UsePicture=" << (usePicture ? "true" : "false") << '\n';
-        out << "Fit=" << (fit == Fit::Contain ? "Contain" : fit == Fit::Fill ? "Fill" : "Cover") << '\n';
-        out << "Color=" << ColorCode(color) << "\n\n";
-        out << "[Icons]\nSize=" << icons.iconSize << '\n';
-        out << "SortBy=" << (sortBy == SortBy::Name ? "Name" : sortBy == SortBy::Kind ? "Kind" : sortBy == SortBy::Size ? "Size" : "Custom") << '\n';
-        WriteIcons(out, "", icons);
-        out << "\n[IconView]\n";
-        WriteIconView(out, "", iconView);
-        out << "\n[ListView]\n";
-        WriteListView(out, "", listOptions);
-        out << "\n[ColumnView]\n";
-        WriteColumnView(out, columnView);
-        out << "\n[GalleryView]\n";
-        WriteGalleryView(out, "", galleryView);
+        if (options.alwaysOpen != FolderOptions::View::Any)
+            out << "AlwaysOpen=" << ViewName(options.alwaysOpen) << '\n';
+
+        if (options.browse)
+            out << "Browse=true\n";
+
+        if (options.icons)
+            WriteIconView(out, "Icons.", *options.icons);
+
+        if (options.list)
+            WriteListView(out, "List.", *options.list);
+
+        if (options.gallery)
+            WriteGalleryView(out, "Gallery.", *options.gallery);
+
         out << '\n';
-
-        for (const auto &[dir, options] : folders)
-        {
-            if (options.empty())
-                continue;
-
-            out << "[Folder " << EncodeKey(dir) << "]\n";
-
-            if (options.alwaysOpen != FolderOptions::View::Any)
-                out << "AlwaysOpen=" << ViewName(options.alwaysOpen) << '\n';
-
-            if (options.browse)
-                out << "Browse=true\n";
-
-            if (options.icons)
-                WriteIconView(out, "Icons.", *options.icons);
-
-            if (options.list)
-                WriteListView(out, "List.", *options.list);
-
-            if (options.gallery)
-                WriteGalleryView(out, "Gallery.", *options.gallery);
-
-            out << '\n';
-        }
-
-        out << "[Windows]\nView=" << (view == FolderOptions::View::Icons ? "Grid" : ViewName(view)) << '\n';
-        out << "ColumnWidth=" << columnWidth << '\n';
-        out << "PreviewWidth=" << previewWidth << '\n';
-        out << "PathBar=" << Bool(pathBar) << '\n';
-        out << "StatusBar=" << Bool(statusBar) << '\n';
-        if (listNameOffset)
-            out << "NameOffset=" << *listNameOffset << '\n';
-        out << "DateWidth=" << listColumns.date << '\n';
-        out << "SizeWidth=" << listColumns.size << '\n';
-        out << "KindWidth=" << listColumns.kind << "\n\n";
-        out << "[Info]\nCollapsed=";
-
-        for (auto it { infoCollapsed.begin() }; it != infoCollapsed.end(); it++)
-            out << (it == infoCollapsed.begin() ? "" : ",") << *it;
-
-        out << "\n\n";
-        if (favorites)
-        {
-            out << "[Favorites]\n";
-
-            for (size_t i = 0; i < favorites->size(); i++)
-                out << i << '=' << (*favorites)[i].string() << '\n';
-
-            out << '\n';
-        }
-
-        out << "[Positions]\n";
-
-        for (const auto &[key, cell] : positions)
-            out << EncodeKey(key) << '=' << cell.x() << ',' << cell.y() << '\n';
     }
 
-    fs::rename(tmp, path, ec);
+    out << "[Windows]\nView=" << (view == FolderOptions::View::Icons ? "Grid" : ViewName(view)) << '\n';
+    out << "ColumnWidth=" << columnWidth << '\n';
+    out << "PreviewWidth=" << previewWidth << '\n';
+    out << "PathBar=" << CZConfigFile::Text(pathBar) << '\n';
+    out << "StatusBar=" << CZConfigFile::Text(statusBar) << '\n';
+    if (listNameOffset)
+        out << "NameOffset=" << *listNameOffset << '\n';
+    out << "DateWidth=" << listColumns.date << '\n';
+    out << "SizeWidth=" << listColumns.size << '\n';
+    out << "KindWidth=" << listColumns.kind << "\n\n";
+    out << "[Info]\nCollapsed=";
 
-    if (ec)
-        Log(CZError, CZLN, "Failed to save the settings file {}: {}", path.string(), ec.message());
+    for (auto it { infoCollapsed.begin() }; it != infoCollapsed.end(); it++)
+        out << (it == infoCollapsed.begin() ? "" : ",") << *it;
+
+    out << "\n\n";
+    if (favorites)
+    {
+        out << "[Favorites]\n";
+
+        for (size_t i = 0; i < favorites->size(); i++)
+            out << i << '=' << (*favorites)[i].string() << '\n';
+
+        out << '\n';
+    }
+
+    out << "[Positions]\n";
+
+    for (const auto &[key, cell] : positions)
+        out << EncodeKey(key) << '=' << cell.x() << ',' << cell.y() << '\n';
+
+    std::string error;
+
+    if (!CZFileUtils::Write(path, out.view(), {}, &error))
+        Log(CZError, CZLN, "Failed to save the settings file {}: {}", path.string(), error);
 }
 
 static constexpr const char *StoredPictureStem { "wallpaper" };

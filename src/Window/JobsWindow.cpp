@@ -1,6 +1,7 @@
 #include <Window/JobsWindow.h>
 #include <Core/Desk.h>
 #include <CZ/AK/AKTheme.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <algorithm>
 #include <cmath>
 
@@ -127,7 +128,7 @@ void JobsWindow::Row::update() noexcept
             leftTime = now;
         }
 
-        detail.setText(Desk::FormatBytes(done) + " of " + Desk::FormatBytes(total) + leftText);
+        detail.setText(CZStringUtils::FormatBytes(done) + " of " + CZStringUtils::FormatBytes(total) + leftText);
     }
 }
 

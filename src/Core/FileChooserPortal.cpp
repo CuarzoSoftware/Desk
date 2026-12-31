@@ -2,6 +2,7 @@
 #include <Core/Desk.h>
 #include <Core/Log.h>
 #include <CZ/Core/CZBus.h>
+#include <CZ/XDG/XDGUri.h>
 #include <cstring>
 
 namespace fs = std::filesystem;
@@ -265,7 +266,7 @@ static int ReadOptions(sd_bus_message *m, FilePicker::Options &options) noexcept
 
 static std::string URIFor(const fs::path &path) noexcept
 {
-    std::string uri { Desk::URIList({ path }) };
+    std::string uri { XDGUri::List({ path }) };
 
     while (!uri.empty() && (uri.back() == '\n' || uri.back() == '\r'))
         uri.pop_back();

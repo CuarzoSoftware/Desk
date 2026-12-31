@@ -1,9 +1,9 @@
 #include <Core/TemporaryFiles.h>
 #include <Core/Types.h>
 #include <Core/Log.h>
+#include <CZ/Core/Utils/CZPaths.h>
 #include <algorithm>
 #include <cerrno>
-#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <sys/stat.h>
@@ -57,11 +57,8 @@ bool TemporaryFiles::DeleteTree(const fs::path &path) noexcept
 
 static fs::path LinksDir() noexcept
 {
-    if (const char *state { getenv("XDG_STATE_HOME") }; state && state[0] == '/')
-        return fs::path(state) / "cz-desk/archives";
-
-    const char *home { getenv("HOME") };
-    return home && home[0] == '/' ? fs::path(home) / ".local/state/cz-desk/archives" : fs::path();
+    const fs::path state { CZPaths::State() };
+    return state.empty() ? state : state / "cz-desk/archives";
 }
 
 TemporaryFiles::Link::Link(const fs::path &file) noexcept

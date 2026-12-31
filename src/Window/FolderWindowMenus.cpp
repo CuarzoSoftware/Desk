@@ -3,6 +3,7 @@
 #include <CZ/Marco/MApp.h>
 #include <CZ/XDG/XDGKit.h>
 #include <CZ/XDG/XDGDesktopEntry.h>
+#include <CZ/XDG/XDGUserDirs.h>
 #include <Core/Desk.h>
 #include <Core/Archiver.h>
 #include <algorithm>
@@ -95,18 +96,18 @@ void FolderWindow::addViewAndGo(std::vector<MCommands::Menu> &menus) noexcept
     commands.add("up", "Enclosing Folder", "⌃↑", [this]{ goUp(); }, [this]{ return m_dir.has_parent_path() && m_dir.parent_path() != m_dir; });
 
     MCommands::Menu go { "Go", { "back", "forward", "up", "-" } };
-    AddFolder(*this, go, "Documents", "⌃⇧O", desk->userDir("DOCUMENTS", "Documents"));
+    AddFolder(*this, go, "Documents", "⌃⇧O", XDGUserDirs::Get(XDGUserDirs::Documents));
     AddFolder(*this, go, "Desktop", "⌃⇧D", desk->desktopDir());
-    AddFolder(*this, go, "Downloads", "⌃⇧L", desk->userDir("DOWNLOAD", "Downloads"));
+    AddFolder(*this, go, "Downloads", "⌃⇧L", XDGUserDirs::Get(XDGUserDirs::Downloads));
     AddFolder(*this, go, "Home", "⌃⇧H", desk->xdgkit->homeDir());
     AddFolder(*this, go, "Computer", "⌃⇧C", "/");
 
     if (!picker())
     {
         go.items.emplace_back("-");
-        AddFolder(*this, go, "Pictures", "", desk->userDir("PICTURES", "Pictures"));
-        AddFolder(*this, go, "Music", "", desk->userDir("MUSIC", "Music"));
-        AddFolder(*this, go, "Videos", "", desk->userDir("VIDEOS", "Videos"));
+        AddFolder(*this, go, "Pictures", "", XDGUserDirs::Get(XDGUserDirs::Pictures));
+        AddFolder(*this, go, "Music", "", XDGUserDirs::Get(XDGUserDirs::Music));
+        AddFolder(*this, go, "Videos", "", XDGUserDirs::Get(XDGUserDirs::Videos));
     }
 
     menus.emplace_back(std::move(go));

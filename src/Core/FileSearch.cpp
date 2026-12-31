@@ -3,19 +3,12 @@
 #include <Core/Log.h>
 #include <CZ/Core/CZEventSource.h>
 #include <CZ/Core/CZTime.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <CZ/XDG/XDGKit.h>
 #include <sys/eventfd.h>
-#include <unistd.h>
-#include <algorithm>
 #include <deque>
 
 namespace fs = std::filesystem;
-
-static std::string Lowercase(std::string text) noexcept
-{
-    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c){ return std::tolower(c); });
-    return text;
-}
 
 /* XDGKits aren't shared between threads, and making one loads its databases: those of the
  * searches that finished are kept for the next ones. */
@@ -52,7 +45,7 @@ static void ReturnKit(std::shared_ptr<XDGKit> &&kit) noexcept
 FileSearch::FileSearch(const fs::path &dir, const std::string &query, bool hidden, Callback callback) noexcept :
     m_dir(dir),
     m_query(query),
-    m_lowerQuery(Lowercase(query)),
+    m_lowerQuery(CZStringUtils::Fold(query)),
     m_hidden(hidden),
     m_callback(std::move(callback))
 {
@@ -132,7 +125,7 @@ void FileSearch::run() noexcept
             if (pending && flush(false))
                 pending = false;
 
-            if (Lowercase(name).find(m_lowerQuery) == std::string::npos)
+            if (CZStringUtils::Fold(name).find(m_lowerQuery) == std::string::npos)
                 continue;
 
             DeskEntry match { Desk::EntryFor(*kit, entry) };

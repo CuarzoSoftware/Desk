@@ -44,8 +44,6 @@ namespace Thumbnails
     /// The name of @p path in the cache, without its extension (the MD5 of its URI).
     std::string CacheName(const std::filesystem::path &path) noexcept;
 
-    /// Whether @p program (its path, or its name in PATH) can be run.
-    bool IsInstalled(const std::string &program) noexcept;
 }
 
 #endif // THUMBNAILS_H

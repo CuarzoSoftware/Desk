@@ -3,6 +3,7 @@
 #include <CZ/AssetBroker/ABCore.h>
 #include <CZ/AK/AKTheme.h>
 #include <CZ/Core/Events/CZLayoutEvent.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <algorithm>
 #include <sys/statvfs.h>
 
@@ -286,7 +287,7 @@ void StatusBar::setInfo(size_t items, size_t selected, const fs::path &dir) noex
 
     // Not those without a size (e.g. /proc)
     if (struct statvfs disk; statvfs(dir.c_str(), &disk) == 0 && disk.f_blocks > 0)
-        text += ", " + Desk::FormatBytes(UInt64(disk.f_bavail) * disk.f_frsize) + " available";
+        text += ", " + CZStringUtils::FormatBytes(UInt64(disk.f_bavail) * disk.f_frsize) + " available";
 
     m_text.setText(text);
 }

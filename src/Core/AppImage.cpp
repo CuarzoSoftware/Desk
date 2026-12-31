@@ -2,6 +2,10 @@
 #include <Core/Log.h>
 #include <Core/Thumbnails.h>
 #include <CZ/XDG/XDGDesktopEntry.h>
+#include <CZ/Core/Utils/CZFileUtils.h>
+#include <CZ/Core/Utils/CZPaths.h>
+#include <CZ/Core/Utils/CZProcess.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -10,7 +14,6 @@
 #include <dlfcn.h>
 #include <elf.h>
 #include <fcntl.h>
-#include <fstream>
 #include <poll.h>
 #include <spawn.h>
 #include <sstream>
@@ -171,12 +174,6 @@ namespace
         return std::string_view(logo).substr(0, 4096).find("<svg") != std::string_view::npos ? ".svg" : nullptr;
     }
 
-    std::string Trimmed(std::string_view text) noexcept
-    {
-        const auto first { text.find_first_not_of(" \t\r\n") };
-        return first == std::string_view::npos ? std::string {} : std::string(text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1));
-    }
-
     // The value of the attribute @p name in @p tag: its position and size (0, 0: it has none)
     std::pair<size_t, size_t> Attribute(const std::string &tag, std::string_view name) noexcept
     {
@@ -212,7 +209,7 @@ namespace
                 if (start >= end || close >= end || close < start)
                     break;
 
-                std::string selectors { svg.substr(at, start - at) }, rules { Trimmed(std::string_view(svg).substr(start + 1, close - start - 1)) };
+                std::string selectors { svg.substr(at, start - at) }, rules { CZStringUtils::Trim(std::string_view(svg).substr(start + 1, close - start - 1)) };
                 std::replace(rules.begin(), rules.end(), '"', '\'');
                 std::stringstream list { selectors };
                 std::string selector;
@@ -223,10 +220,10 @@ namespace
                 while (std::getline(list, selector, ','))
                 {
                     // The first one may come after "<![CDATA["
-                    selector = Trimmed(selector);
+                    selector = CZStringUtils::Trim(selector);
 
                     if (selector.starts_with("<![CDATA["))
-                        selector = Trimmed(std::string_view(selector).substr(9));
+                        selector = CZStringUtils::Trim(std::string_view(selector).substr(9));
 
                     if (selector.starts_with('.') && selector.find_first_of(" .#:>+~[", 1) == std::string::npos)
                         classes[selector.substr(1)] += rules;
@@ -277,18 +274,15 @@ namespace
 
     fs::path CacheDir() noexcept
     {
-        if (const char *cache { getenv("XDG_CACHE_HOME") }; cache && cache[0] == '/')
-            return fs::path(cache) / "cz-desk/appimages";
-
-        const char *home { getenv("HOME") };
-        return home ? fs::path(home) / ".cache/cz-desk/appimages" : fs::path {};
+        const fs::path cache { CZPaths::Cache() };
+        return cache.empty() ? cache : cache / "cz-desk/appimages";
     }
 
     // They mount their image with FUSE, the older ones through libfuse 2, which many distributions
     // don't install anymore
     bool CanMount(const fs::path &path) noexcept
     {
-        if (access("/dev/fuse", R_OK | W_OK) != 0 || (!Thumbnails::IsInstalled("fusermount") && !Thumbnails::IsInstalled("fusermount3")))
+        if (access("/dev/fuse", R_OK | W_OK) != 0 || (CZProcess::Find("fusermount").empty() && CZProcess::Find("fusermount3").empty()))
             return false;
 
         static const bool hasFuse2 { []{
@@ -316,7 +310,7 @@ bool AppImage::Is(const std::string &mimeType) noexcept
 
 bool AppImage::HasLogo(const std::string &mimeType) noexcept
 {
-    static const bool canRead { Thumbnails::IsInstalled("unsquashfs") };
+    static const bool canRead { !CZProcess::Find("unsquashfs").empty() };
     return canRead && mimeType == "application/vnd.appimage";
 }
 
@@ -363,26 +357,7 @@ std::optional<fs::path> AppImage::Logo(const fs::path &path) noexcept
         fs::remove(logoFile, ec);
 
     const fs::path final { cache / (name + extension) };
-    const fs::path tmp { cache / (name + ".tmp-" + std::to_string(getpid())) };
-    bool written;
-
-    {
-        std::ofstream out { tmp, std::ios::binary };
-        out.write(logo.data(), std::streamsize(logo.size()));
-        out.close();
-        written = bool(out);
-    }
-
-    if (written)
-        fs::rename(tmp, final, ec);
-
-    if (!written || ec)
-    {
-        fs::remove(tmp, ec);
-        return {};
-    }
-
-    return final;
+    return CZFileUtils::Write(final, logo) ? final : fs::path {};
 }
 
 bool AppImage::IsProgram(const fs::path &path) noexcept

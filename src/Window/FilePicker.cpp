@@ -1,9 +1,10 @@
 #include <Window/FilePicker.h>
 #include <Core/Log.h>
-#include <tuple>
 #include <CZ/AK/AKTheme.h>
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
+#include <CZ/XDG/XDGUserDirs.h>
 #include <CZ/XDG/XDGMimeDatabase.h>
 #include <linux/input-event-codes.h>
 #include <fnmatch.h>
@@ -13,12 +14,6 @@ namespace fs = std::filesystem;
 
 static constexpr SkScalar FooterPadding { 16.f };
 static constexpr SkScalar ButtonMinWidth { 84.f };
-
-static std::string Lowercase(std::string text) noexcept
-{
-    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c){ return std::tolower(c); });
-    return text;
-}
 
 fs::path FilePicker::InitialFolder(const Options &options) noexcept
 {
@@ -41,14 +36,14 @@ static std::vector<std::string> FolderIconNames(const fs::path &dir) noexcept
     if (dir == fs::path(desk->xdgkit->homeDir()))
         return { "user-home", "folder-home", "folder" };
 
-    for (const auto &[key, fallback, icon] : {
-            std::tuple { "DESKTOP", "Desktop", "user-desktop" },
-            std::tuple { "DOCUMENTS", "Documents", "folder-documents" },
-            std::tuple { "DOWNLOAD", "Downloads", "folder-download" },
-            std::tuple { "PICTURES", "Pictures", "folder-pictures" },
-            std::tuple { "MUSIC", "Music", "folder-music" },
-            std::tuple { "VIDEOS", "Videos", "folder-videos" } })
-        if (dir == desk->userDir(key, fallback))
+    for (const auto &[folder, icon] : {
+            std::pair { XDGUserDirs::Desktop, "user-desktop" },
+            std::pair { XDGUserDirs::Documents, "folder-documents" },
+            std::pair { XDGUserDirs::Downloads, "folder-download" },
+            std::pair { XDGUserDirs::Pictures, "folder-pictures" },
+            std::pair { XDGUserDirs::Music, "folder-music" },
+            std::pair { XDGUserDirs::Videos, "folder-videos" } })
+        if (dir == XDGUserDirs::Get(folder))
             return { icon, "folder" };
 
     return { "folder" };
@@ -283,7 +278,7 @@ bool FilePicker::matchesFilter(const DeskEntry &entry) const noexcept
 bool FilePicker::showsEntry(const DeskEntry &entry) const noexcept
 {
     // Names containing what's searched
-    if (!search.text().empty() && Lowercase(entry.name).find(Lowercase(search.text())) == std::string::npos)
+    if (!search.text().empty() && CZStringUtils::Fold(entry.name).find(CZStringUtils::Fold(search.text())) == std::string::npos)
         return false;
 
     // Folders are always shown (they're gone into), files only when choosing files
